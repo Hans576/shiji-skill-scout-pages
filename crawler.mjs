@@ -10,7 +10,7 @@ const LIMITS = { requests: 430, catalogRepos: 180, trackedRepos: 80, newRepos: 4
 const IDENTITY = /^[a-z0-9-]{1,39}\/[a-z0-9_.-]{1,100}$/i;
 const SKILL_PATH = /^(?:(?:\.?(?:[a-z0-9_][a-z0-9_. -]*))\/)*SKILL\.md$/i;
 const SKIP_PATH = /(?:^|\/)(?:node_modules|vendor|test|tests|fixtures|examples|templates|archive|archived|deprecated)(?:\/|$)/i;
-const EXCLUDE_PURPOSE = /\b(?:malware|ransomware|phishing|red teaming|pentest|penetration testing|exploit development|weaponiz|shellcode|privilege escalation|vulnerability exploitation|offensive cyber|unauthorized access|pathogens?|bioweapons?|virolog|toxin|gene synthes|viral vector|firearms?|bombmaking|missile guidance|attack drones?)\b|渗透测试|漏洞利用|攻击复现|绕过检测|武器制造|病原体|基因合成/i;
+const EXCLUDE_PURPOSE = /\b(?:malware|ransomware|phishing|red teaming|pentest|penetration testing|exploit development|weaponization|shellcode|privilege escalation|vulnerability exploitation|offensive cyber|unauthorized access|pathogens?|bioweapons?|virology|toxin|gene synthesis|viral vector|firearms?|bombmaking|missile guidance|attack drones?)\b|渗透测试|漏洞利用|攻击复现|绕过检测|武器制造|病原体|基因合成/i;
 const LICENSES = new Set(['MIT','Apache-2.0','BSD-2-Clause','BSD-3-Clause','ISC','0BSD','Unlicense','CC0-1.0','CC-BY-4.0','MPL-2.0','GPL-3.0','GPL-3.0-only','AGPL-3.0','AGPL-3.0-only']);
 const QUERIES = [
   ['community-high','topic:agent-skills stars:>=30','stars'],
@@ -175,8 +175,8 @@ function timeline(previous, count, time) {
   if (!Array.isArray(previous)) return [[time,count]];
   const observations = previous.filter(entry => Array.isArray(entry) && Number.isFinite(entry[0]) && entry[0] < time && entry[0] > time - 10*DAY && Number.isInteger(entry[1]));
   const last = observations.at(-1);
-  if (last && time - last[0] < 2*HOUR) observations.pop();
-  return [...observations,[time,count]].slice(-100);
+  if (last && Math.floor(last[0]/(2*HOUR)) === Math.floor(time/(2*HOUR))) observations.pop();
+  return [...observations,[time,count]].slice(-130);
 }
 
 export function growthFor(observations, now, period = DAY) {
@@ -206,9 +206,9 @@ async function checkEntries(api, repo, previous, now, catalogSkillPaths) {
     return { ...previous, cached:true };
   }
   const revision = await api.json('/repos/' + repo.slug + '/commits/' + encodeURIComponent(repo.defaultBranch));
-  if (!revision.ok || !/^[a-f0-9]{40}$/i.test(revision.data?.sha || '')) return { ...previous, failed:true };
-  const commit = revision.data.sha;
-  const treeResponse = await api.json('/repos/' + repo.slug + '/git/trees/' + commit + '?recursive=1');
+  const commit = revision.data?.sha, treeSha = revision.data?.commit?.tree?.sha;
+  if (!revision.ok || !/^[a-f0-9]{40}$/i.test(commit || '') || !/^[a-f0-9]{40}$/i.test(treeSha || '')) return { ...previous, failed:true };
+  const treeResponse = await api.json('/repos/' + repo.slug + '/git/trees/' + treeSha + '?recursive=1');
   if (!treeResponse.ok || !Array.isArray(treeResponse.data?.tree)) return { ...previous, failed:true };
   const tree = treeResponse.data.tree, incomplete = treeResponse.data.truncated === true;
   const readme = tree.some(v => v.type === 'blob' && /^readme(?:\.[a-z0-9]+)?$/i.test(v.path));
@@ -219,7 +219,7 @@ async function checkEntries(api, repo, previous, now, catalogSkillPaths) {
   for (let i=0; i<limit; i++) {
     const entry = entries[i];
     const source = await api.json('/repos/' + repo.slug + '/git/blobs/' + entry.sha);
-    if (!source.ok || source.data?.encoding !== 'base64') { hadFailure = true; continue; }
+    if (!source.ok || source.data?.encoding !== 'base64' || typeof source.data?.content !== 'string') { hadFailure = true; continue; }
     const text = Buffer.from(source.data.content, 'base64').toString('utf8');
     const evidence = inspectSkill(text,repo,entry.path,{ license:repo.license, readme });
     if (evidence) accepted.push({ ...evidence, path:entry.path, commit, blob:entry.sha });
@@ -369,7 +369,7 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
   }
   const stats = api.stats();
   const importantFailures = Object.entries(stats.errors).filter(([reason])=>reason !== 'github_404');
-  const status = !sampled.size ? 'stale' : (!lanesSucceeded.length || importantFailures.length || checksFailed ? 'partial' : 'ok');
+  const status = !sampled.size ? 'stale' : (lanesSucceeded.length !== QUERIES.length || importantFailures.length || checksFailed ? 'partial' : 'ok');
   const coverage = { ...stats, discoveryLanes:lanesSucceeded.length, totalLanes:QUERIES.length, repositoriesSampled:sampled.size,
     catalogRepositories:knownRepos.size, repositoriesInspected:newAndOld.length-cacheHits, cachedChecks:cacheHits,
     limitedPathChecks:checksLimited, failedChecks:checksFailed, checkedEntries:entries.length, baselines24h, baselines7d,
