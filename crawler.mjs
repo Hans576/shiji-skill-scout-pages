@@ -1,0 +1,406 @@
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const LIMITS = { requests: 430, catalogRepos: 180, trackedRepos: 80, newRepos: 42, checksPerRun: 35, visible: 58 };
+const IDENTITY = /^[a-z0-9-]{1,39}\/[a-z0-9_.-]{1,100}$/i;
+const SKILL_PATH = /^(?:(?:\.?(?:[a-z0-9_][a-z0-9_. -]*))\/)*SKILL\.md$/i;
+const SKIP_PATH = /(?:^|\/)(?:node_modules|vendor|test|tests|fixtures|examples|templates|archive|archived|deprecated)(?:\/|$)/i;
+const EXCLUDE_PURPOSE = /\b(?:malware|ransomware|phishing|red teaming|pentest|penetration testing|exploit development|weaponiz|shellcode|privilege escalation|vulnerability exploitation|offensive cyber|unauthorized access|pathogens?|bioweapons?|virolog|toxin|gene synthes|viral vector|firearms?|bombmaking|missile guidance|attack drones?)\b|渗透测试|漏洞利用|攻击复现|绕过检测|武器制造|病原体|基因合成/i;
+const LICENSES = new Set(['MIT','Apache-2.0','BSD-2-Clause','BSD-3-Clause','ISC','0BSD','Unlicense','CC0-1.0','CC-BY-4.0','MPL-2.0','GPL-3.0','GPL-3.0-only','AGPL-3.0','AGPL-3.0-only']);
+const QUERIES = [
+  ['community-high','topic:agent-skills stars:>=30','stars'],
+  ['community-active','topic:claude-skills stars:>=5','updated'],
+  ['community-niche','topic:agent-skills stars:5..500','updated'],
+  ['codex-active','topic:codex-skills stars:>=3','updated'],
+  ['skills-readme','agent skills in:description stars:>=40','stars'],
+  ['skills-work','topic:skill-md stars:>=3','updated']
+];
+
+function pause(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+
+export function makeGitHub(token, fetcher = fetch, now = Date.now) {
+  let attempts = 0;
+  let cooldownUntil = 0;
+  const errors = new Map();
+  function fail(code) {
+    errors.set(code, (errors.get(code) || 0) + 1);
+    return { ok:false, cause:code };
+  }
+  async function json(route) {
+    if (cooldownUntil - now() > 20_000) return fail('github_rate_limited');
+    for (let retry = 0; retry < 2; retry++) {
+      const cooldown = cooldownUntil - now();
+      if (cooldown > 20_000) return fail('github_rate_limited');
+      if (cooldown > 0) await pause(cooldown);
+      if (attempts++ >= LIMITS.requests) return fail('request_budget');
+      let response;
+      try {
+        response = await fetcher(new URL(route, 'https://api.github.com/'), {
+          redirect: 'error',
+          signal: AbortSignal.timeout(12_000),
+          headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'Skill-Scout-Metadata', ...(token ? { Authorization: 'Bearer ' + token } : {}) }
+        });
+        if (response.ok) return { ok:true, data: await response.json() };
+      } catch {
+        if (!retry) { await pause(250); continue; }
+        return fail('github_unavailable');
+      }
+      const reset = Number(response.headers.get('x-ratelimit-reset') || 0) * 1000;
+      const retryAfter = Number(response.headers.get('retry-after') || 0) * 1000;
+      const body = response.status === 403 ? (await response.json().catch(() => null)) : null;
+      if (response.status === 429 || (response.status === 403 &&
+          (response.headers.get('x-ratelimit-remaining') === '0' || retryAfter || /rate limit/i.test(body?.message || '')))) {
+        const primary = response.headers.get('x-ratelimit-remaining') === '0';
+        const wait = retryAfter || (primary && reset > now() ? reset - now() + 1000 : 60_000);
+        cooldownUntil = Math.max(cooldownUntil, now() + wait);
+        if (!retry && wait <= 20_000) continue;
+        return fail('github_rate_limited');
+      }
+      if ([408, 500, 502, 503, 504].includes(response.status) && !retry) { await pause(400); continue; }
+      return fail('github_' + response.status);
+    }
+    return fail('github_unavailable');
+  }
+  return { json, stats: () => ({ requests:Math.min(attempts,LIMITS.requests), errors:Object.fromEntries(errors) }) };
+}
+
+function repoSlug(value) {
+  if (typeof value !== 'string') return '';
+  if (IDENTITY.test(value)) return value.toLowerCase();
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.hostname !== 'github.com') return '';
+    const slug = url.pathname.split('/').slice(1,3).join('/').replace(/\.git$/,'');
+    return IDENTITY.test(slug) ? slug.toLowerCase() : '';
+  } catch { return ''; }
+}
+
+function canonicalRepo(r, expected = '') {
+  const slug = repoSlug(r?.full_name);
+  if (!slug || (expected && slug !== expected) || !Number.isSafeInteger(r.id) || !Number.isSafeInteger(r.stargazers_count) ||
+      r.stargazers_count < 0 || r.private || r.fork || r.archived || r.disabled) return null;
+  if (typeof r.default_branch !== 'string' || !r.default_branch) return null;
+  return { id:r.id, slug, name:r.name, defaultBranch:r.default_branch,
+    stars:r.stargazers_count, pushedAt:r.pushed_at || '', description:r.description || '',
+    license:r.license?.spdx_id || '', topics:Array.isArray(r.topics) ? r.topics : [] };
+}
+
+function cleanText(value, max = 180) {
+  return String(value || '').replace(/<[^>]*>/g, '').replace(/https?:\/\/\S+/g, '')
+    .replace(/\x60/g,'').replace(/\s+/g, ' ').trim().slice(0,max);
+}
+
+function field(lines, key) {
+  const match = lines.findIndex(line => line.startsWith(key + ':'));
+  if (match < 0) return '';
+  let raw = lines[match].slice(key.length + 1).trim();
+  if (/^[|>][+-]?$/.test(raw) || !raw) {
+    const block = [];
+    for (let i = match + 1; i < lines.length && (/^\s/.test(lines[i]) || !lines[i]); i++) block.push(lines[i].trim());
+    raw = block.join(' ');
+  }
+  return raw.replace(/^(["'])([\s\S]*)\1$/, '$2');
+}
+
+export function inspectSkill(text, repo, entry, info = {}) {
+  const { license = '', readme = false } = info;
+  if (typeof text !== 'string' || text.length > 70_000) return null;
+  const header = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
+  if (!header) return null;
+  const lines = header[1].split(/\r?\n/);
+  const name = cleanText(field(lines,'name'),100), summary = cleanText(field(lines,'description'),230);
+  const documented = text.slice(header[0].length);
+  if (!/^[a-z0-9](?:[a-z0-9 -]{0,94}[a-z0-9])?$/i.test(name) || summary.length < 18 || documented.trim().length < 120) return null;
+  if (EXCLUDE_PURPOSE.test([name, entry, summary, repo.description, documented].join(' '))) return null;
+  const hasUsage = /^#{1,5}\s+.*\b(?:use|usage|example|inputs?|workflow|outputs?|setup|quick start|prerequisites|requirements)\b|^#{1,5}\s+.*(?:使用|示例|输入|输出|工作流|适用|依赖|要求|环境|步骤)/im.test(documented);
+  // Repository openness does not certify this Skill. Record each evidence check separately.
+  const recognizedLicense = LICENSES.has(license);
+  const verification = { frontmatter: true, usageSection: hasUsage, repositoryReadme: readme, repositoryLicense: license || null };
+  const quality = 2 + Number(hasUsage) + Number(readme) + Number(recognizedLicense);
+  if (!hasUsage || quality < 4) return null;
+  return { name, summary, quality, verification, recognizedLicense };
+}
+
+function catalogIdentity(item) {
+  const repo = repoSlug(item.repo || item.sourceUrl);
+  let file = item.entryPath || item.path || '';
+  if (!file && item.sourceUrl) {
+    try {
+      const parts = new URL(item.sourceUrl).pathname.split('/');
+      if (parts[3] === 'blob') file = parts.slice(5).map(decodeURIComponent).join('/');
+    } catch {}
+  }
+  if (repo && file && SKILL_PATH.test(file)) return [repo,file];
+  return null;
+}
+
+async function readCatalog(filename) {
+  const raw = await fs.readFile(filename, 'utf8');
+  const text = filename.endsWith('.html') ? /<script[^>]*\bid=["']catalog-data["'][^>]*>([\s\S]*?)<\/script>/i.exec(raw)?.[1] : raw;
+  if (!text) throw new Error('Catalog JSON not found');
+  const data = JSON.parse(text);
+  if (!Array.isArray(data.skills)) throw new Error('Catalog has no skills');
+  return data;
+}
+
+function readJson(filename, missing) {
+  return fs.readFile(filename, 'utf8').then(JSON.parse, error => {
+    if (error.code === 'ENOENT') return missing;
+    throw error;
+  });
+}
+async function atomicJson(filename, value) {
+  await fs.mkdir(path.dirname(filename), { recursive:true });
+  const temporary = filename + '.next-' + process.pid;
+  await fs.writeFile(temporary, JSON.stringify(value) + '\n');
+  await fs.rename(temporary,filename);
+}
+
+async function mapBounded(list, parallel, callback) {
+  const jobs = list.entries();
+  const results = new Array(list.length);
+  async function process() {
+    for (const [i, value] of jobs) results[i] = await callback(value);
+  }
+  await Promise.all(Array.from({ length:Math.min(parallel, list.length) },process));
+  return results;
+}
+
+function timeline(previous, count, time) {
+  if (!Array.isArray(previous)) return [[time,count]];
+  const observations = previous.filter(entry => Array.isArray(entry) && Number.isFinite(entry[0]) && entry[0] < time && entry[0] > time - 10*DAY && Number.isInteger(entry[1]));
+  const last = observations.at(-1);
+  if (last && time - last[0] < 2*HOUR) observations.pop();
+  return [...observations,[time,count]].slice(-100);
+}
+
+export function growthFor(observations, now, period = DAY) {
+  if (!Array.isArray(observations) || observations.at(-1)?.[0] !== now) return null;
+  const current = observations.at(-1)[1];
+  const target = now - period, tolerance = period === DAY ? 4 * HOUR : DAY;
+  const base = observations.slice(0,-1).filter(([t]) => Math.abs(t - target) <= tolerance)
+    .sort((a,b)=>Math.abs(a[0]-target)-Math.abs(b[0]-target))[0];
+  if (!base) return null;
+  const [from, previous] = base;
+  const threshold = period === DAY ? Math.max(5, Math.ceil(Math.sqrt(previous)/4)) : Math.max(18, Math.ceil(Math.sqrt(previous)));
+  const growth = current - previous;
+  return { growth, threshold, aboveThreshold:growth >= threshold, hours:(now-from)/HOUR,
+    growthWindow: period === DAY ? ('实测约 ' + Math.round((now-from)/HOUR) + ' 小时') : ('实测约 ' + Math.round((now-from)/DAY) + ' 天') };
+}
+
+function preferEntries(tree, repo, catalogSkillPaths) {
+  return tree
+    .filter(node => node.type === 'blob' && /^100(?:644|755)$/.test(node.mode) && node.size <= 70_000 && node.size > 130 &&
+      /^[a-f0-9]{40}$/i.test(node.sha || '') && SKILL_PATH.test(node.path || '') && !SKIP_PATH.test(node.path))
+    .sort((a,b) => Number(catalogSkillPaths.has(repo.slug + ':' + b.path)) - Number(catalogSkillPaths.has(repo.slug + ':' + a.path)) ||
+      Number(b.path === 'SKILL.md') - Number(a.path === 'SKILL.md') || a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
+}
+
+async function checkEntries(api, repo, previous, now, catalogSkillPaths) {
+  if (previous.checked && now - previous.checked < 3*DAY && previous.checkedPush === repo.pushedAt) {
+    return { ...previous, cached:true };
+  }
+  const revision = await api.json('/repos/' + repo.slug + '/commits/' + encodeURIComponent(repo.defaultBranch));
+  if (!revision.ok || !/^[a-f0-9]{40}$/i.test(revision.data?.sha || '')) return { ...previous, failed:true };
+  const commit = revision.data.sha;
+  const treeResponse = await api.json('/repos/' + repo.slug + '/git/trees/' + commit + '?recursive=1');
+  if (!treeResponse.ok || !Array.isArray(treeResponse.data?.tree)) return { ...previous, failed:true };
+  const tree = treeResponse.data.tree, incomplete = treeResponse.data.truncated === true;
+  const readme = tree.some(v => v.type === 'blob' && /^readme(?:\.[a-z0-9]+)?$/i.test(v.path));
+  const entries = preferEntries(tree,repo,catalogSkillPaths);
+  const limit = Math.min(3,entries.length);
+  let hadFailure = false;
+  const accepted = [];
+  for (let i=0; i<limit; i++) {
+    const entry = entries[i];
+    const source = await api.json('/repos/' + repo.slug + '/git/blobs/' + entry.sha);
+    if (!source.ok || source.data?.encoding !== 'base64') { hadFailure = true; continue; }
+    const text = Buffer.from(source.data.content, 'base64').toString('utf8');
+    const evidence = inspectSkill(text,repo,entry.path,{ license:repo.license, readme });
+    if (evidence) accepted.push({ ...evidence, path:entry.path, commit, blob:entry.sha });
+  }
+  if (hadFailure && !accepted.length) return { ...previous, failed:true };
+  return { checked:now, checkedPush:repo.pushedAt, entries:accepted, incomplete:incomplete || entries.length > limit };
+}
+
+function rowFrom(repo, entry, checked, observed, matchByPath, catalog) {
+  const known = matchByPath.get(repo.slug + ':' + entry.path);
+  const stableId = 'gh-radar-' + createHash('sha256').update(repo.id + ':' + entry.path).digest('hex').slice(0,24);
+  const validCategory = known?.categoryV2 && catalog.categories?.includes(known.categoryV2);
+  const category = validCategory ? known.categoryV2 : '待分类';
+  const subcategories = catalog.subcategories?.[category] || [];
+  const summary = cleanText(known?.summaryClean,230);
+  const safeKnown = summary && !EXCLUDE_PURPOSE.test(summary) && !/待核实/.test(summary);
+  const sourceUrl = 'https://github.com/' + repo.slug + '/blob/' + entry.commit + '/' + entry.path.split('/').map(encodeURIComponent).join('/');
+  return { id:known?.id || stableId, name:entry.name,
+    titleZh:safeKnown && known?.titleZh ? cleanText(known.titleZh,100) : '原文已定位 · ' + entry.name,
+    usageTip:(safeKnown && known?.usageTip) ? cleanText(known.usageTip,200) : '请先阅读来源，核对适用环境、输入和产出，再确认使用方式。',
+    summaryClean:safeKnown ? summary : entry.summary,
+    sourceUrl, entryPath:entry.path, repo:repo.slug, stars:repo.stars,
+    starsSampledAt:new Date(observed).toISOString(), updatedAt:repo.pushedAt,
+    verifiedAt:new Date(checked).toISOString(), qualityScore:entry.quality, evidence:entry.verification,
+    trustTier:'github', trustRank:2, trustLabel:'资料已核对 · 未实测',
+    categoryV2:category, subcategoryV2:subcategories.includes(known?.subcategoryV2) ? known.subcategoryV2 : (subcategories[0] || ''),
+    variants:[], tags:[] };
+}
+
+export async function collectRadar({ token, catalog, state, old, now = Date.now(), api = makeGitHub(token) }) {
+  const repositories = new Map(), sampled = new Set(), paths = new Map(), knownRepos = new Map();
+  const lanes = new Map(), lanesSucceeded = [];
+  const previous = state.repositories && typeof state.repositories === 'object' ? state.repositories : {};
+  for (const item of catalog.skills) {
+    const key = catalogIdentity(item);
+    if (key) paths.set(key.join(':'),item);
+    const slug = repoSlug(item.repo || item.sourceUrl);
+    if (slug) knownRepos.set(slug, Math.max(Number(item.stars) || 0, knownRepos.get(slug) || 0));
+  }
+  // Sequential Search requests respect GitHub's separate, smaller search allowance.
+  const cutoff = new Date(now - 90 * DAY).toISOString().slice(0,10);
+  for (const [lane, query, sort] of QUERIES) {
+    const result = await api.json('/search/repositories?' + new URLSearchParams({
+      q:query + ' is:public archived:false fork:false pushed:>=' + cutoff,
+      sort, order:'desc', per_page:'25'
+    }));
+    if (!result.ok || !Array.isArray(result.data?.items)) continue;
+    lanesSucceeded.push(lane);
+    lanes.set(lane,result.data.items.map(r=>canonicalRepo(r)).filter(Boolean));
+  }
+  // Interleave lanes to avoid spending the full discovery budget on a single collection/topic.
+  const discovered = new Set();
+  for (let i=0; i<25 && discovered.size<LIMITS.newRepos; i++) {
+    for (const list of lanes.values()) {
+      const r = list[i];
+      if (!r) continue;
+      if (!repositories.has(r.id)) { repositories.set(r.id,r); sampled.add(r.id); }
+      if (!previous[r.id]?.repo) discovered.add(r.id);
+      if (discovered.size >= LIMITS.newRepos) break;
+    }
+  }
+  const tracked = Object.values(previous).filter(e=>e.repo && e.observe && e.observe > now - 10*DAY)
+    .sort((a,b)=> Number(Boolean(b.entries?.length))-Number(Boolean(a.entries?.length)) ||
+      ((b.nowInterest || 0)-(a.nowInterest || 0)) || (a.observe-b.observe)).slice(0,LIMITS.trackedRepos);
+  const trackedRepoIds = new Set(tracked.map(x=>x.repo.id));
+  const reposWithSkillPaths = new Set([...paths.keys()].map(key=>key.split(":")[0]));
+  const remaining = [...knownRepos.entries()].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0]));
+  const priority = remaining.slice(0,80).map(([slug])=>slug);
+  const others = remaining.slice(80).map(([slug])=>slug);
+  if (others.length) {
+    const start = Math.floor(now / (6 * HOUR)) * 100 % others.length;
+    priority.push(...others.slice(start),...others.slice(0,start));
+  }
+  const lookup = [...new Set([...tracked.map(x=>x.repo.slug),...priority.slice(0,LIMITS.catalogRepos)])]
+    .filter(slug=> ![...repositories.values()].some(r=>r.slug === slug));
+  const unavailable = new Set();
+  await mapBounded(lookup,4,async slug => {
+    const raw = await api.json('/repos/' + slug);
+    if (!raw.ok) {
+      if (raw.cause === 'github_404' || raw.cause === 'github_410' || raw.cause === 'github_301') unavailable.add(slug);
+      return;
+    }
+    const repo = canonicalRepo(raw.data,slug);
+    if (repo) { repositories.set(repo.id,repo); sampled.add(repo.id); }
+    else unavailable.add(slug);
+  });
+
+  const currentState = {};
+  for (const [id, prev] of Object.entries(previous)) {
+    if (prev.observe > now - 10 * DAY && !unavailable.has(prev.repo?.slug)) currentState[id] = prev;
+  }
+  for (const [id, repo] of repositories) {
+    const prev = previous[id] || {};
+    const points = timeline(prev.points,repo.stars,now);
+    const compare = growthFor(points,now);
+    currentState[id] = { ...prev, repo, observe:now, points,
+      nowInterest:compare?.aboveThreshold ? compare.growth : 0 };
+  }
+  const eligible = [...repositories.values()].filter(r=>discovered.has(r.id) || trackedRepoIds.has(r.id) || reposWithSkillPaths.has(r.slug));
+  const newAndOld = eligible.sort((a,b) => {
+    const x = currentState[a.id], y = currentState[b.id];
+    // Keep the result set moving and delay repeatedly checking known entries under quota.
+    const xNeed = !x.checked || x.checkedPush !== a.pushedAt, yNeed = !y.checked || y.checkedPush !== b.pushedAt;
+    return Number(yNeed)-Number(xNeed) || Number(discovered.has(b.id))-Number(discovered.has(a.id)) || (x.checked||0)-(y.checked||0) || b.stars-a.stars;
+  }).slice(0,LIMITS.checksPerRun);
+  let checksFailed=0, cacheHits=0, checksLimited=0;
+  await mapBounded(newAndOld,3,async repo=>{
+    const row = currentState[repo.id];
+    const result = await checkEntries(api,repo,row,now,paths);
+    if (result.failed) { checksFailed++; return; }
+    if (result.cached) cacheHits++;
+    if (result.incomplete) checksLimited++;
+    currentState[repo.id] = { ...row, checked:result.checked, checkedPush:result.checkedPush, entries:result.entries };
+  });
+
+  const entries = [], stars = {};
+  let baselines24h = 0, baselines7d = 0;
+  for (const row of Object.values(currentState)) {
+    const {repo,checked,points,observe} = row;
+    if (sampled.has(repo.id)) stars[repo.slug] = repo.stars;
+    // Avoid presenting data for archived/missing projects and label prior samples as such.
+    if (!checked || now-checked > 10*DAY || now-observe > 3*DAY) continue;
+    const day1 = growthFor(points,now), days7 = growthFor(points,now,7*DAY);
+    if (day1 && row.entries?.length) baselines24h++;
+    if (days7 && row.entries?.length) baselines7d++;
+    const entry = row.entries?.filter(v=>v.recognizedLicense).sort((a,b)=>b.quality-a.quality)[0];
+    // Confirmed licensing is a recommendation gate. Missing licenses never imply permission.
+    if (!entry) continue;
+    const card = rowFrom(repo,entry,checked,observe,paths,catalog);
+    if (day1?.aboveThreshold && sampled.has(repo.id)) {
+      card.growth = day1.growth;
+      card.growthWindow = day1.growthWindow;
+    }
+    if (days7?.aboveThreshold && sampled.has(repo.id)) {
+      card.growth7d = days7.growth;
+      card.growth7dWindow = days7.growthWindow;
+    }
+    entries.push(card);
+  }
+  const ranked = entries.sort((a,b)=>(b.growth || 0)-(a.growth || 0) || b.stars-a.stars);
+  const picked = new Map();
+  for (const card of ranked.filter(x=>x.growth > 0).slice(0,30)) picked.set(card.repo,card);
+  for (const card of ranked.filter(x=>x.stars <= 500).slice(0,12)) picked.set(card.repo,card);
+  for (const card of ranked) {
+    if (picked.size >= LIMITS.visible) break;
+    if (!picked.has(card.repo)) picked.set(card.repo,card);
+  }
+  const stats = api.stats();
+  const importantFailures = Object.entries(stats.errors).filter(([reason])=>reason !== 'github_404');
+  const status = !sampled.size ? 'stale' : (!lanesSucceeded.length || importantFailures.length || checksFailed ? 'partial' : 'ok');
+  const coverage = { ...stats, discoveryLanes:lanesSucceeded.length, totalLanes:QUERIES.length, repositoriesSampled:sampled.size,
+    catalogRepositories:knownRepos.size, repositoriesInspected:newAndOld.length-cacheHits, cachedChecks:cacheHits,
+    limitedPathChecks:checksLimited, failedChecks:checksFailed, checkedEntries:entries.length, baselines24h, baselines7d,
+    risingMode:'repository_net_stars', minimumGrowth:'24h±4h, max(5,ceil(sqrt(priorStars)/4))' };
+  const output = { items:[...picked.values()], sampledAt:new Date(now).toISOString(), stars, status,
+    risingAvailable:baselines24h > 0, coverage };
+  if (status === 'stale' && old?.sampledAt) {
+    return { state, output:{ ...old, status:'stale', attemptedAt:output.sampledAt, coverage } };
+  }
+  if (!picked.size && old?.items?.length) {
+    // Preserve a known good snapshot while a partial run re-establishes directory evidence.
+    output.items = old.items;
+    output.status = 'partial';
+    output.risingAvailable = false;
+  }
+  return { state:{ version:1, repositories:currentState }, output };
+}
+
+async function main() {
+  const { values } = parseArgs({ options:{ catalog:{type:'string', default:'index.html'}, state:{type:'string', default:'data/radar-state.json'},
+    output:{type:'string', default:'data/radar.json'} } });
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) throw new Error('GITHUB_TOKEN is required for a scheduled run');
+  const [catalog,state,old] = await Promise.all([readCatalog(values.catalog),readJson(values.state,{}),readJson(values.output,null)]);
+  const result = await collectRadar({ token,catalog,state,old });
+  if (result.output.status !== 'stale') await atomicJson(values.state,result.state);
+  await atomicJson(values.output,result.output);
+  console.log(JSON.stringify({ status:result.output.status, cards:result.output.items.length, sampledAt:result.output.sampledAt, ...result.output.coverage }));
+  if (result.output.status === 'stale') process.exitCode = 2;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch(error=>{ console.error(error.message); process.exitCode = 1; });
+}
