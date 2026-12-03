@@ -1399,6 +1399,18 @@ async function readRadarSnapshot({refresh = false} = {}) {
     }
     const data = await response.json();
     if (!Array.isArray(data.items) || !usableSample(data.sampledAt)) throw new Error('共享榜单缺少采样记录，保留原榜单。');
+    let updated = false;
+    for (const [repo,count] of Object.entries(data.stars || {})) {
+      if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) continue;
+      const at = data.starTimes?.[repo] || data.sampledAt;
+      if (!Number.isSafeInteger(count) || count < 0 || !usableSample(at) || usableSample(at) < usableSample(starCache[repo]?.at)) continue;
+      starCache[repo] = {count,at};
+      updated = true;
+    }
+    if (updated) {
+      starCache = Object.fromEntries(Object.entries(starCache).sort((a,b)=>usableSample(b[1].at)-usableSample(a[1].at)).slice(0,900));
+      try { localStorage.setItem(STAR_CACHE_KEY, JSON.stringify(starCache)); } catch {}
+    }
     radarSnapshot = data;
     radarReadAt = Date.now();
     return data;
@@ -1433,13 +1445,14 @@ async function hydrateVisibleStars() {
     let updated = false;
     for (const repo of repos) {
       const count = data.stars[repo];
-      if (!Number.isSafeInteger(count) || count < 0 || usableSample(data.sampledAt) < usableSample(starCache[repo]?.at)) continue;
-      starCache[repo] = {count, at:data.sampledAt};
+      const at = data.starTimes?.[repo] || data.sampledAt;
+      if (!Number.isSafeInteger(count) || count < 0 || usableSample(at) < usableSample(starCache[repo]?.at)) continue;
+      starCache[repo] = {count, at};
       updated = true;
     }
     if (!updated) return;
     try {
-      const latest = Object.entries(starCache).sort((a,b) => usableSample(b[1]?.at) - usableSample(a[1]?.at)).slice(0, 600);
+      const latest = Object.entries(starCache).sort((a,b) => usableSample(b[1]?.at) - usableSample(a[1]?.at)).slice(0, 900);
       starCache = Object.fromEntries(latest);
       localStorage.setItem(STAR_CACHE_KEY, JSON.stringify(starCache));
     } catch {}

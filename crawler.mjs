@@ -335,11 +335,14 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     currentState[repo.id] = { ...row, checked:result.checked, checkedPush:result.checkedPush, entries:result.entries };
   });
 
-  const entries = [], stars = {};
+  const entries = [], stars = {}, starTimes = {};
   let baselines24h = 0, baselines7d = 0;
   for (const row of Object.values(currentState)) {
     const {repo,checked,points,observe} = row;
-    if (sampled.has(repo.id)) stars[repo.slug] = repo.stars;
+    if (now - observe <= 3 * DAY) {
+      stars[repo.slug] = repo.stars;
+      starTimes[repo.slug] = new Date(observe).toISOString();
+    }
     // Avoid presenting data for archived/missing projects and label prior samples as such.
     if (!checked || now-checked > 10*DAY || now-observe > 3*DAY) continue;
     const day1 = growthFor(points,now), days7 = growthFor(points,now,7*DAY);
@@ -374,7 +377,7 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     catalogRepositories:knownRepos.size, repositoriesInspected:newAndOld.length-cacheHits, cachedChecks:cacheHits,
     limitedPathChecks:checksLimited, failedChecks:checksFailed, checkedEntries:entries.length, baselines24h, baselines7d,
     risingMode:'repository_net_stars', minimumGrowth:'24h±4h, max(5,ceil(sqrt(priorStars)/4))' };
-  const output = { items:[...picked.values()], sampledAt:new Date(now).toISOString(), stars, status,
+  const output = { items:[...picked.values()], sampledAt:new Date(now).toISOString(), stars, starTimes, status,
     risingAvailable:baselines24h > 0, coverage };
   if (status === 'stale' && old?.sampledAt) {
     return { state, output:{ ...old, status:'stale', attemptedAt:output.sampledAt, coverage } };
