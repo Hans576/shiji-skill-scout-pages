@@ -3,9 +3,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import {recordAttempt, shouldCatchUp} from './collector-ops.mjs';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const HISTORY_REQUESTS = 25;
+const QUALITY_SCHEMA = 2;
 const LIMITS = { requests: 430, catalogRepos: 180, trackedRepos: 80, newRepos: 42, checksPerRun: 35, visible: 58 };
 const IDENTITY = /^[a-z0-9-]{1,39}\/[a-z0-9_.-]{1,100}$/i;
 const SKILL_PATH = /^(?:(?:\.?(?:[a-z0-9_][a-z0-9_. -]*))\/)*SKILL\.md$/i;
@@ -31,9 +34,9 @@ export function makeGitHub(token, fetcher = fetch, now = Date.now) {
     errors.set(code, (errors.get(code) || 0) + 1);
     return { ok:false, cause:code };
   }
-  async function json(route) {
+  async function json(route, { maxAttempts = 2 } = {}) {
     if (cooldownUntil - now() > 20_000) return fail('github_rate_limited');
-    for (let retry = 0; retry < 2; retry++) {
+    for (let retry = 0; retry < maxAttempts; retry++) {
       const cooldown = cooldownUntil - now();
       if (cooldown > 20_000) return fail('github_rate_limited');
       if (cooldown > 0) await pause(cooldown);
@@ -41,13 +44,13 @@ export function makeGitHub(token, fetcher = fetch, now = Date.now) {
       let response;
       try {
         response = await fetcher(new URL(route, 'https://api.github.com/'), {
-          redirect: 'error',
+          redirect: 'manual',
           signal: AbortSignal.timeout(12_000),
-          headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'Skill-Scout-Metadata', ...(token ? { Authorization: 'Bearer ' + token } : {}) }
+          headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': route.includes('/stargazers/history?') ? '2026-03-10' : '2022-11-28', 'User-Agent': 'Skill-Scout-Metadata', ...(token ? { Authorization: 'Bearer ' + token } : {}) }
         });
         if (response.ok) return { ok:true, data: await response.json() };
       } catch {
-        if (!retry) { await pause(250); continue; }
+        if (retry + 1 < maxAttempts) { await pause(250); continue; }
         return fail('github_unavailable');
       }
       const reset = Number(response.headers.get('x-ratelimit-reset') || 0) * 1000;
@@ -58,10 +61,10 @@ export function makeGitHub(token, fetcher = fetch, now = Date.now) {
         const primary = response.headers.get('x-ratelimit-remaining') === '0';
         const wait = retryAfter || (primary && reset > now() ? reset - now() + 1000 : 60_000);
         cooldownUntil = Math.max(cooldownUntil, now() + wait);
-        if (!retry && wait <= 20_000) continue;
+        if (retry + 1 < maxAttempts && wait <= 20_000) continue;
         return fail('github_rate_limited');
       }
-      if ([408, 500, 502, 503, 504].includes(response.status) && !retry) { await pause(400); continue; }
+      if ([408, 500, 502, 503, 504].includes(response.status) && retry + 1 < maxAttempts) { await pause(400); continue; }
       return fail('github_' + response.status);
     }
     return fail('github_unavailable');
@@ -118,9 +121,21 @@ export function inspectSkill(text, repo, entry, info = {}) {
   if (!/^[a-z0-9](?:[a-z0-9 -]{0,94}[a-z0-9])?$/i.test(name) || summary.length < 18 || documented.trim().length < 120) return null;
   if (EXCLUDE_PURPOSE.test([name, entry, summary, repo.description, documented].join(' '))) return null;
   const hasUsage = /^#{1,5}\s+.*\b(?:use|usage|example|inputs?|workflow|outputs?|setup|quick start|prerequisites|requirements)\b|^#{1,5}\s+.*(?:使用|示例|输入|输出|工作流|适用|依赖|要求|环境|步骤)/im.test(documented);
-  // Repository openness does not certify this Skill. Record each evidence check separately.
+  const plainDocumentation = documented.replace(/^\s*[~\x60]{3,}[\s\S]*?^\s*[~\x60]{3,}.*$/gm, '');
+  const headers = plainDocumentation.split(/\r?\n/).filter(line => /^#{1,5}\s+/.test(line)).join('\n');
+  const hasInputs = /^#{1,5}\s+.*(?:\binputs?\b|输入|所需资料|所需材料)/im.test(headers) ||
+    /^\s*(?:[-*]\s*)?(?:required input|input files?|输入资料|输入文件)\s*[:：]/im.test(plainDocumentation);
+  const hasOutputs = /^#{1,5}\s+.*(?:\boutputs?\b|\bdeliverables?\b|输出|交付物|产物)/im.test(headers) ||
+    /^\s*(?:[-*]\s*)?(?:expected outputs?|output files?|输出文件|输出结果|交付物)\s*[:：]/im.test(plainDocumentation);
+  const hasSteps = /^#{1,5}\s+.*(?:\bworkflow\b|\bstep\s+\d|\bprocedures?\b|步骤|流程)/im.test(headers) ||
+    (plainDocumentation.match(/^\s*\d+[.)]\s+\S.{10,}$/gm)?.length || 0) >= 2;
+  const hasExample = /^#{1,5}\s+.*(?:\bexamples?\b|示例|用例|例子)/im.test(headers);
+  const dependenciesMentioned = /^#{1,5}\s+.*(?:\bdependencies\b|\bprerequisites?\b|\brequirements?\b|\bsetup\b|依赖|前置条件|运行环境|安装环境)/im.test(headers) ||
+    /^\s*(?:[-*]\s*)?(?:dependencies|prerequisites|运行条件|前置条件)\s*[:：]/im.test(plainDocumentation);
+  // Repository openness does not certify this Skill. Text evidence qualifies a candidate for evaluation only.
   const recognizedLicense = LICENSES.has(license);
-  const verification = { frontmatter: true, usageSection: hasUsage, repositoryReadme: readme, repositoryLicense: license || null };
+  const verification = { frontmatter:true, usageSection:hasUsage, repositoryReadme:readme, repositoryLicense:license || null,
+    hasInputs, hasOutputs, hasSteps, hasExample, dependenciesMentioned, schema:QUALITY_SCHEMA };
   const quality = 2 + Number(hasUsage) + Number(readme) + Number(recognizedLicense);
   if (!hasUsage || quality < 4) return null;
   return { name, summary, quality, verification, recognizedLicense };
@@ -193,6 +208,90 @@ export function growthFor(observations, now, period = DAY) {
     growthWindow: period === DAY ? ('实测约 ' + Math.round((now-from)/HOUR) + ' 小时') : ('实测约 ' + Math.round((now-from)/DAY) + ' 天') };
 }
 
+function calendarDate(t) {
+  return new Date(t).toISOString().slice(0,10);
+}
+
+function historyEnd(now) {
+  // GitHub does not guarantee UTC boundaries for day bins. Leave a complete extra
+  // calendar day before the current UTC date so a boundary shift cannot count today.
+  return Math.floor(now / DAY) * DAY - 2 * DAY;
+}
+
+export function summarizeStarHistory(weeks, now, repoStars) {
+  if (!Array.isArray(weeks) || !Number.isSafeInteger(repoStars) || repoStars < 0) return null;
+  const end = historyEnd(now), start = end - 6 * DAY;
+  const byDate = new Map();
+  for (const row of weeks) {
+    if (!Number.isSafeInteger(row?.week) || row.week < 0 || row.week > Math.floor((now + 2 * DAY)/1000) ||
+        !Array.isArray(row.days) || row.days.length !== 7 ||
+        row.days.some(value=>!Number.isSafeInteger(value) || value < 0)) continue;
+    if (row.total !== undefined && row.total !== row.days.reduce((a,b)=>a+b,0)) continue;
+    for (const [i, added] of row.days.entries()) {
+      const date = calendarDate(row.week * 1000 + i * DAY);
+      if (byDate.has(date) && byDate.get(date) !== added) return null;
+      byDate.set(date,added);
+    }
+  }
+  const days = [];
+  for (let i=0; i<7; i++) {
+    const date = calendarDate(start+i*DAY), added = byDate.get(date);
+    if (!Number.isSafeInteger(added)) return null;
+    days.push({date,added});
+  }
+  const added = days.reduce((sum,day)=>sum+day.added,0);
+  if (!Number.isSafeInteger(added) || added > repoStars) return null;
+  const threshold = Math.max(12,Math.ceil(Math.sqrt(repoStars)));
+  return { source:'github_stargazers_history', checkedAt:new Date(now).toISOString(), completeDays:7,
+    fromDate:days[0].date, toDate:days.at(-1).date, days, added, threshold, aboveThreshold:added >= threshold };
+}
+
+function qualityTier(verification) {
+  if (verification?.schema !== QUALITY_SCHEMA) return 'needsValidation';
+  const {hasSteps,hasExample,hasInputs,hasOutputs} = verification;
+  return (hasSteps || hasExample) && hasInputs && hasOutputs ? 'practical' : 'documented';
+}
+
+function usageFrom(summary, name, evidence) {
+  const knownInput = evidence?.hasInputs ? '按原文列出需要我提供的输入' : '先确认需要我提供哪些材料';
+  const knownOutput = evidence?.hasOutputs ? '按原文约定说明会交付什么' : '先明确预期产物';
+  const purpose = /[\u3400-\u9fff]/u.test(summary) ? '，任务是「' + cleanText(summary,52) + '」' : '';
+  return '请查阅 ' + name + ' 的原文' + purpose + '。' + knownInput + '，' + knownOutput + '，先给一个最小示例。';
+}
+
+async function attachStarHistory(api, entries, state, now) {
+  const endDate = calendarDate(historyEnd(now));
+  const coverage = { checked:0, cached:0, available:0, failed:0, requests:0, through:endDate };
+  const withState = entries.map(card=>({card,state:state[card._repoId]}));
+  const queued = withState.filter(({state:row})=>row.starHistory?.toDate !== endDate &&
+    (!row.historyAttemptAt || now - row.historyAttemptAt >= 3 * HOUR));
+  const niche = queued.filter(({card})=>card.stars <= 500).slice(0,7);
+  const priority = [...new Set([...niche, ...queued])].slice(0,HISTORY_REQUESTS);
+  const attempted = new Set(priority);
+  // Use one small page of weeks per repository. API pages are newest-first and three weeks span seven full days.
+  // Each failed lookup consumes one slot and we keep serving the current non-history recommendation.
+  await mapBounded(priority,3,async item=>{
+    const row = item.state;
+    row.historyAttemptAt = now;
+    const response = await api.json('/repos/' + row.repo.slug + '/stargazers/history?per_page=3&page=1',{maxAttempts:1});
+    coverage.requests++;
+    const result = response.ok && summarizeStarHistory(response.data,now,row.repo.stars);
+    if (!result) { coverage.failed++; return; }
+    coverage.checked++;
+    row.starHistory = result;
+  });
+  for (const item of withState) {
+    const {card,state:row} = item;
+    delete card._repoId;
+    if (row.starHistory?.toDate !== endDate) continue;
+    if (!attempted.has(item)) coverage.cached++;
+    coverage.available++;
+    card.starHistory = row.starHistory;
+  }
+  return coverage;
+}
+
+
 function preferEntries(tree, repo, catalogSkillPaths) {
   return tree
     .filter(node => node.type === 'blob' && /^100(?:644|755)$/.test(node.mode) && node.size <= 70_000 && node.size > 130 &&
@@ -201,31 +300,61 @@ function preferEntries(tree, repo, catalogSkillPaths) {
       Number(b.path === 'SKILL.md') - Number(a.path === 'SKILL.md') || a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
 }
 
+// Persist only a bounded pending path list, with the immutable commit it belongs to.
 async function checkEntries(api, repo, previous, now, catalogSkillPaths) {
-  if (previous.checked && now - previous.checked < 3*DAY && previous.checkedPush === repo.pushedAt) {
+  const old = previous.checkpoint;
+  if (old?.retryAt > now) return { ...previous, waiting:true };
+  if (!old && previous.checked && now - previous.checked < 3*DAY && previous.checkedPush === repo.pushedAt && previous.queueSchema === 1) {
     return { ...previous, cached:true };
   }
-  const revision = await api.json('/repos/' + repo.slug + '/commits/' + encodeURIComponent(repo.defaultBranch));
-  const commit = revision.data?.sha, treeSha = revision.data?.commit?.tree?.sha;
-  if (!revision.ok || !/^[a-f0-9]{40}$/i.test(commit || '') || !/^[a-f0-9]{40}$/i.test(treeSha || '')) return { ...previous, failed:true };
-  const treeResponse = await api.json('/repos/' + repo.slug + '/git/trees/' + treeSha + '?recursive=1');
-  if (!treeResponse.ok || !Array.isArray(treeResponse.data?.tree)) return { ...previous, failed:true };
-  const tree = treeResponse.data.tree, incomplete = treeResponse.data.truncated === true;
-  const readme = tree.some(v => v.type === 'blob' && /^readme(?:\.[a-z0-9]+)?$/i.test(v.path));
-  const entries = preferEntries(tree,repo,catalogSkillPaths);
-  const limit = Math.min(3,entries.length);
-  let hadFailure = false;
-  const accepted = [];
-  for (let i=0; i<limit; i++) {
-    const entry = entries[i];
-    const source = await api.json('/repos/' + repo.slug + '/git/blobs/' + entry.sha);
-    if (!source.ok || source.data?.encoding !== 'base64' || typeof source.data?.content !== 'string') { hadFailure = true; continue; }
-    const text = Buffer.from(source.data.content, 'base64').toString('utf8');
-    const evidence = inspectSkill(text,repo,entry.path,{ license:repo.license, readme });
-    if (evidence) accepted.push({ ...evidence, path:entry.path, commit, blob:entry.sha });
+  let checkpoint = old || null;
+  if (checkpoint?.commit) checkpoint = {...checkpoint, pending:[...checkpoint.pending], accepted:[...checkpoint.accepted]};
+  const retry = (from, extra={}) => {
+    const attempt = (from?.attempt || 0)+1;
+    return {...extra, failed:true, checkpoint:{ ...(from||{}), pushedAt:from?.pushedAt || repo.pushedAt, attempt,
+      retryAt:now + Math.min(4*HOUR, 20*60_000 * 2**(attempt-1)) }};
+  };
+  if (!checkpoint?.commit) {
+    const revision = await api.json('/repos/' + repo.slug + '/commits/' + encodeURIComponent(repo.defaultBranch));
+    const commit = revision.data?.sha, treeSha = revision.data?.commit?.tree?.sha;
+    if (!revision.ok || !/^[a-f0-9]{40}$/i.test(commit || '') || !/^[a-f0-9]{40}$/i.test(treeSha || '')) return retry(checkpoint);
+    const treeResponse = await api.json('/repos/' + repo.slug + '/git/trees/' + treeSha + '?recursive=1');
+    if (!treeResponse.ok || !Array.isArray(treeResponse.data?.tree)) return retry(checkpoint);
+    const tree = treeResponse.data.tree;
+    const listed = preferEntries(tree,repo,catalogSkillPaths);
+    const knownMissing = treeResponse.data.truncated ? [...catalogSkillPaths.keys()]
+      .filter(key=>key.startsWith(repo.slug+':')).map(key=>key.slice(repo.slug.length+1))
+      .filter(path=>SKILL_PATH.test(path) && !SKIP_PATH.test(path) && !listed.some(node=>node.path===path))
+      .map(path=>({path,sha:null})) : [];
+    const all = [...knownMissing,...listed];
+    checkpoint = {commit,pushedAt:repo.pushedAt,readme:tree.some(v => v.type === 'blob' && /^readme(?:\.[a-z0-9]+)?$/i.test(v.path)),
+      pending:all.slice(0,500).map(e=>({path:e.path,sha:e.sha})),
+      accepted:[], attempt:0, retryAt:0, incomplete:treeResponse.data.truncated === true || all.length>500};
   }
-  if (hadFailure && !accepted.length) return { ...previous, failed:true };
-  return { checked:now, checkedPush:repo.pushedAt, entries:accepted, incomplete:incomplete || entries.length > limit };
+  const pending = checkpoint.pending;
+  let failed = false;
+  const deferred = [];
+  for (const entry of pending.splice(0,3)) {
+    const encodedPath = entry.path.split('/').map(encodeURIComponent).join('/');
+    const source = await api.json(entry.sha ? '/repos/' + repo.slug + '/git/blobs/' + entry.sha :
+      '/repos/' + repo.slug + '/contents/' + encodedPath + '?ref=' + checkpoint.commit);
+    if (!source.ok || source.data?.encoding !== 'base64' || typeof source.data?.content !== 'string') {
+      if (!['github_404','github_410'].includes(source.cause)) {failed=true;deferred.push(entry);}
+      continue;
+    }
+    const text = Buffer.from(source.data.content, 'base64').toString('utf8');
+    const evidence = inspectSkill(text,repo,entry.path,{license:repo.license,readme:checkpoint.readme});
+    if (evidence) checkpoint.accepted.push({...evidence,path:entry.path,commit:checkpoint.commit,blob:entry.sha || source.data.sha});
+  }
+  checkpoint.pending.push(...deferred);
+  checkpoint.accepted = checkpoint.accepted.sort((a,b)=>(b.quality-a.quality) || a.path.localeCompare(b.path)).slice(0,12);
+  const checked = checkpoint.accepted.length || !checkpoint.pending.length ? now : previous.checked;
+  const entries = checkpoint.accepted.length || !checkpoint.pending.length ? checkpoint.accepted : previous.entries || [];
+  const result = {checked,checkedPush:checkpoint.pushedAt,entries,queueSchema:1,
+    incomplete:checkpoint.incomplete,checkpoint:checkpoint.pending.length ? checkpoint : null};
+  if (failed) return retry(checkpoint,result);
+  if (result.checkpoint) {checkpoint.attempt=0;checkpoint.retryAt=0;}
+  return result;
 }
 
 function rowFrom(repo, entry, checked, observed, matchByPath, catalog) {
@@ -239,11 +368,12 @@ function rowFrom(repo, entry, checked, observed, matchByPath, catalog) {
   const sourceUrl = 'https://github.com/' + repo.slug + '/blob/' + entry.commit + '/' + entry.path.split('/').map(encodeURIComponent).join('/');
   return { id:known?.id || stableId, name:entry.name,
     titleZh:safeKnown && known?.titleZh ? cleanText(known.titleZh,100) : '原文已定位 · ' + entry.name,
-    usageTip:(safeKnown && known?.usageTip) ? cleanText(known.usageTip,200) : '请先阅读来源，核对适用环境、输入和产出，再确认使用方式。',
+    usageTip:(safeKnown && known?.usageTip) ? cleanText(known.usageTip,200) : usageFrom(safeKnown ? summary : entry.summary,entry.name,entry.verification),
     summaryClean:safeKnown ? summary : entry.summary,
     sourceUrl, entryPath:entry.path, repo:repo.slug, stars:repo.stars,
     starsSampledAt:new Date(observed).toISOString(), updatedAt:repo.pushedAt,
     verifiedAt:new Date(checked).toISOString(), qualityScore:entry.quality, evidence:entry.verification,
+    qualityTier:qualityTier(entry.verification), _repoId:repo.id,
     trustTier:'github', trustRank:2, trustLabel:'资料已核对 · 未实测',
     categoryV2:category, subcategoryV2:subcategories.includes(known?.subcategoryV2) ? known.subcategoryV2 : (subcategories[0] || ''),
     variants:[], tags:[] };
@@ -282,7 +412,9 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     }
   }
   const tracked = Object.values(previous).filter(e=>e.repo && e.observe && e.observe > now - 10*DAY)
-    .sort((a,b)=> Number(Boolean(b.entries?.length))-Number(Boolean(a.entries?.length)) ||
+    .sort((a,b)=> Number(Boolean(b.checkpoint && b.checkpoint.retryAt <= now))-Number(Boolean(a.checkpoint && a.checkpoint.retryAt <= now)) ||
+      Number(Boolean(b.verifyWanted && !b.checked))-Number(Boolean(a.verifyWanted && !a.checked)) ||
+      Number(Boolean(b.entries?.length))-Number(Boolean(a.entries?.length)) ||
       ((b.nowInterest || 0)-(a.nowInterest || 0)) || (a.observe-b.observe)).slice(0,LIMITS.trackedRepos);
   const trackedRepoIds = new Set(tracked.map(x=>x.repo.id));
   const reposWithSkillPaths = new Set([...paths.keys()].map(key=>key.split(":")[0]));
@@ -293,15 +425,26 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     const start = Math.floor(now / (6 * HOUR)) * 100 % others.length;
     priority.push(...others.slice(start),...others.slice(0,start));
   }
-  const lookup = [...new Set([...tracked.map(x=>x.repo.slug),...priority.slice(0,LIMITS.catalogRepos)])]
+  const metadataRetry = Object.fromEntries(Object.entries(state.metadataRetry || {})
+    .filter(([,entry])=>entry?.lastAt > now - 7*DAY));
+  const due = Object.entries(metadataRetry).filter(([,entry])=>entry.nextAt <= now)
+    .sort(([,a],[,b])=>a.nextAt-b.nextAt).slice(0,24).map(([slug])=>slug);
+  const lookup = [...new Set([...due,...tracked.map(x=>x.repo.slug),...priority.slice(0,LIMITS.catalogRepos)])]
+    .filter(slug=>!metadataRetry[slug] || metadataRetry[slug].nextAt <= now)
     .filter(slug=> ![...repositories.values()].some(r=>r.slug === slug));
   const unavailable = new Set();
   await mapBounded(lookup,4,async slug => {
     const raw = await api.json('/repos/' + slug);
     if (!raw.ok) {
-      if (raw.cause === 'github_404' || raw.cause === 'github_410' || raw.cause === 'github_301') unavailable.add(slug);
+      if (['github_404','github_410','github_301'].includes(raw.cause)) {
+        unavailable.add(slug); delete metadataRetry[slug];
+      } else {
+        const attempts=(metadataRetry[slug]?.attempts || 0)+1;
+        metadataRetry[slug]={attempts,lastAt:now,nextAt:now+Math.min(6*HOUR,20*60_000*2**(attempts-1))};
+      }
       return;
     }
+    delete metadataRetry[slug];
     const repo = canonicalRepo(raw.data,slug);
     if (repo) { repositories.set(repo.id,repo); sampled.add(repo.id); }
     else unavailable.add(slug);
@@ -316,23 +459,32 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     const points = timeline(prev.points,repo.stars,now);
     const compare = growthFor(points,now);
     currentState[id] = { ...prev, repo, observe:now, points,
+      verifyWanted:Boolean(prev.verifyWanted || discovered.has(id)),
       nowInterest:compare?.aboveThreshold ? compare.growth : 0 };
   }
-  const eligible = [...repositories.values()].filter(r=>discovered.has(r.id) || trackedRepoIds.has(r.id) || reposWithSkillPaths.has(r.slug));
+  const eligible = [...repositories.values()].filter(r=>{
+    const row=currentState[r.id];
+    return (discovered.has(r.id) || trackedRepoIds.has(r.id) || reposWithSkillPaths.has(r.slug) || row.checkpoint || row.verifyWanted) &&
+      !(row.checkpoint?.retryAt > now);
+  });
   const newAndOld = eligible.sort((a,b) => {
     const x = currentState[a.id], y = currentState[b.id];
     // Keep the result set moving and delay repeatedly checking known entries under quota.
+    const priority = item => Number(Boolean(item.checkpoint?.attempt))*4 + Number(Boolean(item.checkpoint))*2;
     const xNeed = !x.checked || x.checkedPush !== a.pushedAt, yNeed = !y.checked || y.checkedPush !== b.pushedAt;
-    return Number(yNeed)-Number(xNeed) || Number(discovered.has(b.id))-Number(discovered.has(a.id)) || (x.checked||0)-(y.checked||0) || b.stars-a.stars;
+    return priority(y)-priority(x) || Number(yNeed)-Number(xNeed) || Number(discovered.has(b.id))-Number(discovered.has(a.id)) ||
+      (x.lastCheckedAttempt||0)-(y.lastCheckedAttempt||0) || (x.checked||0)-(y.checked||0) || b.stars-a.stars;
   }).slice(0,LIMITS.checksPerRun);
   let checksFailed=0, cacheHits=0, checksLimited=0;
   await mapBounded(newAndOld,3,async repo=>{
     const row = currentState[repo.id];
     const result = await checkEntries(api,repo,row,now,paths);
-    if (result.failed) { checksFailed++; return; }
+    if (result.failed) checksFailed++;
     if (result.cached) cacheHits++;
     if (result.incomplete) checksLimited++;
-    currentState[repo.id] = { ...row, checked:result.checked, checkedPush:result.checkedPush, entries:result.entries };
+    const {failed,cached,waiting,...changes}=result;
+    currentState[repo.id] = { ...row,...changes,lastCheckedAttempt:now };
+
   });
 
   const entries = [], stars = {}, starTimes = {};
@@ -362,25 +514,35 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     }
     entries.push(card);
   }
-  const ranked = entries.sort((a,b)=>(b.growth || 0)-(a.growth || 0) || b.stars-a.stars);
+  const quality = { documented:0, practical:0, needsValidation:0 };
+  for (const item of entries) quality[item.qualityTier]++;
+  const ranked = entries.sort((a,b)=>(b.growth || 0)-(a.growth || 0) ||
+    Number(b.qualityTier === 'practical') - Number(a.qualityTier === 'practical') || b.stars-a.stars);
+  const history = await attachStarHistory(api,ranked,currentState,now);
   const picked = new Map();
   for (const card of ranked.filter(x=>x.growth > 0).slice(0,30)) picked.set(card.repo,card);
+  const historyLeaders = ranked.filter(card=>card.starHistory?.aboveThreshold)
+    .sort((a,b)=>b.starHistory.added-a.starHistory.added);
+  for (const card of historyLeaders.slice(0,15)) picked.set(card.repo,card);
   for (const card of ranked.filter(x=>x.stars <= 500).slice(0,12)) picked.set(card.repo,card);
   for (const card of ranked) {
     if (picked.size >= LIMITS.visible) break;
     if (!picked.has(card.repo)) picked.set(card.repo,card);
   }
   const stats = api.stats();
-  const importantFailures = Object.entries(stats.errors).filter(([reason])=>reason !== 'github_404');
+  const importantFailures = Object.entries(stats.errors).filter(([reason])=>!['github_404','github_410','github_301'].includes(reason));
   const status = !sampled.size ? 'stale' : (lanesSucceeded.length !== QUERIES.length || importantFailures.length || checksFailed ? 'partial' : 'ok');
-  const coverage = { ...stats, discoveryLanes:lanesSucceeded.length, totalLanes:QUERIES.length, repositoriesSampled:sampled.size,
+  const backlog=Object.values(currentState).filter(r=>r.checkpoint);
+  const coverage = { ...stats, pendingVerification:backlog.length,
+    retryPending:backlog.filter(r=>r.checkpoint.attempt>0).length+Object.keys(metadataRetry).length,
+    pendingSkillPaths:backlog.reduce((n,r)=>n+(r.checkpoint.pending?.length || 0),0), discoveryLanes:lanesSucceeded.length, totalLanes:QUERIES.length, repositoriesSampled:sampled.size,
     catalogRepositories:knownRepos.size, repositoriesInspected:newAndOld.length-cacheHits, cachedChecks:cacheHits,
     limitedPathChecks:checksLimited, failedChecks:checksFailed, checkedEntries:entries.length, baselines24h, baselines7d,
-    risingMode:'repository_net_stars', minimumGrowth:'24h±4h, max(5,ceil(sqrt(priorStars)/4))' };
+    risingMode:'repository_net_stars', minimumGrowth:'24h±4h, max(5,ceil(sqrt(priorStars)/4))', history, quality };
   const output = { items:[...picked.values()], sampledAt:new Date(now).toISOString(), stars, starTimes, status,
     risingAvailable:baselines24h > 0, coverage };
   if (status === 'stale' && old?.sampledAt) {
-    return { state, output:{ ...old, status:'stale', attemptedAt:output.sampledAt, coverage } };
+    return { state:{...state,metadataRetry}, output:{ ...old, status:'stale', attemptedAt:output.sampledAt, coverage } };
   }
   if (!picked.size && old?.items?.length) {
     // Preserve a known good snapshot while a partial run re-establishes directory evidence.
@@ -388,7 +550,7 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     output.status = 'partial';
     output.risingAvailable = false;
   }
-  return { state:{ version:1, repositories:currentState }, output };
+  return { state:{ ...state, version:1, repositories:currentState, metadataRetry }, output };
 }
 
 async function main() {
@@ -397,11 +559,23 @@ async function main() {
   const token = process.env.GITHUB_TOKEN;
   if (!token) throw new Error('GITHUB_TOKEN is required for a scheduled run');
   const [catalog,state,old] = await Promise.all([readCatalog(values.catalog),readJson(values.state,{}),readJson(values.output,null)]);
-  const result = await collectRadar({ token,catalog,state,old });
-  if (result.output.status !== 'stale') await atomicJson(values.state,result.state);
+  const now=Date.now(), schedule=process.env.RADAR_SCHEDULE || '', event=process.env.GITHUB_EVENT_NAME || 'manual';
+  if (event === 'schedule' && !shouldCatchUp(schedule,now,old,state.ops)) {
+    console.log('Previous primary sampling already covers this slot. No catch-up needed.');
+    if (process.env.GITHUB_OUTPUT) await fs.appendFile(process.env.GITHUB_OUTPUT,'publish=false\n');
+    return;
+  }
+  const result = await collectRadar({ token,catalog,state,old,now });
+  const ops=recordAttempt(state.ops,{now,event,schedule,runId:process.env.GITHUB_RUN_ID,status:result.output.status,sampled:result.output.coverage.repositoriesSampled,retryPending:result.output.coverage.retryPending});
+  result.state.ops=ops.state;
+  result.output.nextDueAt=ops.nextDueAt;
+  result.output.coverage.lastFullVerifiedAt=ops.state.lastFullVerifiedAt ? new Date(ops.state.lastFullVerifiedAt).toISOString():null;
+  result.output.coverage.scheduledAcceptance=ops.acceptance;
+  await atomicJson(values.state,result.state);
   await atomicJson(values.output,result.output);
+  if (process.env.GITHUB_OUTPUT) await fs.appendFile(process.env.GITHUB_OUTPUT,'publish=true\n');
   console.log(JSON.stringify({ status:result.output.status, cards:result.output.items.length, sampledAt:result.output.sampledAt, ...result.output.coverage }));
-  if (result.output.status === 'stale') process.exitCode = 2;
+  if (result.output.status === 'stale') console.warn('::warning::GitHub has no fresh observations. Published the previous data with a stale status.');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
