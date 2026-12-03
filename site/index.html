@@ -1295,7 +1295,7 @@ function downloadJson(value,filename) {
 const ui = {
   view: 'radar',           // radar | explore | playbooks | suites | resources | library | analytics | col:<id>
   activePlaybook: 'game',
-  radarTab: 'top',         // top | rising | live
+  radarTab: 'top',         // top | rising | weekly | niche | live
   libTab: 'all',           // all | saved | private
   layout: 'grid',
   sort: 'recommend',
@@ -1809,7 +1809,7 @@ function radarStatusMarkup(data, localLast) {
   const periodLabel = stale ? '快照超过 90 分钟' : data?.status === 'stale' ? '显示上次有效快照' :
     data?.status === 'partial' ? '本轮覆盖不完整' : data?.status === 'ok' ? '本轮采样已同步' : '等待共享采样';
   const metadata = [[sampledAt,'快照'],[data?.attemptedAt || c.attemptedAt,'最近尝试'],
-    [data?.lastFullVerifiedAt || c.lastFullVerifiedAt,'最近完整核对']];
+    [data?.lastFullVerifiedAt || c.lastFullVerifiedAt,'最近正常采样']];
   const nextDueAt = data?.nextDueAt || c.nextDueAt;
   const due = typeof nextDueAt === 'string' ? Date.parse(nextDueAt) : NaN;
   const next = Number.isFinite(due) ? (due <= Date.now() ? '计划采样已到期' : '下次计划采样') + ' ' +
@@ -2068,7 +2068,11 @@ function renderRadar(full) {
   const periodEnd = historyCards.reduce((max,{week}) => week.toDate > max ? week.toDate : max, '');
   const weekly = byRepo(historyCards.filter(({week}) => week.toDate === periodEnd && week.added > 0)
     .sort((a,b) => b.week.added - a.week.added).map(({card})=>card));
-  const tabs = {top:highStars, rising, weekly, live:liveList};
+  const evidenceRank = {practical:2,documented:1};
+  const niche = byRepo(liveList.filter(s => Number.isSafeInteger(s.stars) && s.stars >= 0 && s.stars <= 500)
+    .sort((a,b) => (evidenceRank[b.qualityTier] || 0) - (evidenceRank[a.qualityTier] || 0) ||
+      (b.starHistory?.added || 0) - (a.starHistory?.added || 0) || b.stars - a.stars));
+  const tabs = {top:highStars, rising, weekly, niche, live:liveList};
   const list = tabs[ui.radarTab] || highStars;
 
   const cardsHtml = list.length ? `<div class="grid">${list.slice(0, 48).map((s, idx) => {
@@ -2103,7 +2107,7 @@ function renderRadar(full) {
       </div>
     </article>`;
   }).join('')}</div>` : `<div class="empty-state">
-    <h3>${ui.radarTab === 'weekly' ? '暂无完整的 7 日星标历史' : ui.radarTab === 'rising' ? '暂无达到门槛的 24 小时净增' : '暂无采集结果'}</h3>
+    <h3>${ui.radarTab === 'weekly' ? '暂无完整的 7 日星标历史' : ui.radarTab === 'rising' ? '暂无达到门槛的 24 小时净增' : ui.radarTab === 'niche' ? '暂无已核对的小众 Skill' : '暂无采集结果'}</h3>
     <p>${ui.radarTab === 'weekly' ? '待 GitHub 完成核对，按 7 个完整 GitHub 日历日的新增且仍有效的星标排序。' :
       ui.radarTab === 'rising' ? '净增来自两次可比较的同仓采样。基线不足的仓库会继续累积记录。' :
       '刷新可查看最新共享快照。'}</p>
@@ -2123,6 +2127,7 @@ function renderRadar(full) {
           <button class="seg-btn ${ui.radarTab === 'top' ? 'active' : ''}" data-radartab="top">高星总榜 (${highStars.length})</button>
           <button class="seg-btn ${ui.radarTab === 'rising' ? 'active' : ''}" data-radartab="rising">近 24 小时净增 (${rising.length})</button>
           <button class="seg-btn ${ui.radarTab === 'weekly' ? 'active' : ''}" data-radartab="weekly">近 7 日新增 (${weekly.length})</button>
+          <button class="seg-btn ${ui.radarTab === 'niche' ? 'active' : ''}" data-radartab="niche">小众发现 (${niche.length})</button>
           <button class="seg-btn ${ui.radarTab === 'live' ? 'active' : ''}" data-radartab="live">近期活跃 (${liveList.length})</button>
         </div>
         <button class="btn btn-primary btn-sm" id="btn-trigger-radar" ${ui.crawling ? 'disabled' : ''}>
