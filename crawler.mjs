@@ -252,6 +252,15 @@ function qualityTier(verification) {
   return (hasSteps || hasExample) && hasInputs && hasOutputs ? 'practical' : 'documented';
 }
 
+function compareEntries(a, b) {
+  const detail = entry => {
+    const evidence = entry.verification || {};
+    return Number(qualityTier(evidence) === 'practical') * 6 +
+      ['hasInputs','hasOutputs','hasSteps','hasExample','dependenciesMentioned'].filter(key=>evidence[key]).length;
+  };
+  return detail(b)-detail(a) || b.quality-a.quality || a.path.localeCompare(b.path);
+}
+
 function usageFrom(summary, name, evidence) {
   const knownInput = evidence?.hasInputs ? '按原文列出需要我提供的输入' : '先确认需要我提供哪些材料';
   const knownOutput = evidence?.hasOutputs ? '按原文约定说明会交付什么' : '先明确预期产物';
@@ -347,7 +356,7 @@ async function checkEntries(api, repo, previous, now, catalogSkillPaths) {
     if (evidence) checkpoint.accepted.push({...evidence,path:entry.path,commit:checkpoint.commit,blob:entry.sha || source.data.sha});
   }
   checkpoint.pending.push(...deferred);
-  checkpoint.accepted = checkpoint.accepted.sort((a,b)=>(b.quality-a.quality) || a.path.localeCompare(b.path)).slice(0,12);
+  checkpoint.accepted = checkpoint.accepted.sort(compareEntries).slice(0,12);
   const checked = checkpoint.accepted.length || !checkpoint.pending.length ? now : previous.checked;
   const entries = checkpoint.accepted.length || !checkpoint.pending.length ? checkpoint.accepted : previous.entries || [];
   const result = {checked,checkedPush:checkpoint.pushedAt,entries,queueSchema:1,
@@ -427,6 +436,7 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
   }
   const metadataRetry = Object.fromEntries(Object.entries(state.metadataRetry || {})
     .filter(([,entry])=>entry?.lastAt > now - 7*DAY));
+  for (const repo of repositories.values()) delete metadataRetry[repo.slug];
   const due = Object.entries(metadataRetry).filter(([,entry])=>entry.nextAt <= now)
     .sort(([,a],[,b])=>a.nextAt-b.nextAt).slice(0,24).map(([slug])=>slug);
   const lookup = [...new Set([...due,...tracked.map(x=>x.repo.slug),...priority.slice(0,LIMITS.catalogRepos)])]
@@ -467,14 +477,21 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     return (discovered.has(r.id) || trackedRepoIds.has(r.id) || reposWithSkillPaths.has(r.slug) || row.checkpoint || row.verifyWanted) &&
       !(row.checkpoint?.retryAt > now);
   });
-  const newAndOld = eligible.sort((a,b) => {
+  const rankedChecks = eligible.sort((a,b) => {
     const x = currentState[a.id], y = currentState[b.id];
-    // Keep the result set moving and delay repeatedly checking known entries under quota.
-    const priority = item => Number(Boolean(item.checkpoint?.attempt))*4 + Number(Boolean(item.checkpoint))*2;
     const xNeed = !x.checked || x.checkedPush !== a.pushedAt, yNeed = !y.checked || y.checkedPush !== b.pushedAt;
-    return priority(y)-priority(x) || Number(yNeed)-Number(xNeed) || Number(discovered.has(b.id))-Number(discovered.has(a.id)) ||
-      (x.lastCheckedAttempt||0)-(y.lastCheckedAttempt||0) || (x.checked||0)-(y.checked||0) || b.stars-a.stars;
-  }).slice(0,LIMITS.checksPerRun);
+    return Number(yNeed)-Number(xNeed) || (x.lastCheckedAttempt||0)-(y.lastCheckedAttempt||0) ||
+      (x.checked||0)-(y.checked||0) || b.stars-a.stars;
+  });
+  const unchecked = rankedChecks.filter(repo=>{
+    const row = currentState[repo.id];
+    return row.verifyWanted && !row.checked && !row.checkpoint;
+  });
+  const smallUnchecked = unchecked.filter(repo=>repo.stars <= 500).slice(0,4);
+  const newSources = [...new Set([...smallUnchecked,...unchecked])].slice(0,12);
+  const continuing = rankedChecks.filter(repo=>currentState[repo.id].checkpoint)
+    .sort((a,b)=>(currentState[a.id].lastCheckedAttempt || 0)-(currentState[b.id].lastCheckedAttempt || 0)).slice(0,16);
+  const newAndOld = [...new Set([...newSources,...continuing,...rankedChecks])].slice(0,LIMITS.checksPerRun);
   let checksFailed=0, cacheHits=0, checksLimited=0;
   await mapBounded(newAndOld,3,async repo=>{
     const row = currentState[repo.id];
@@ -500,7 +517,7 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     const day1 = growthFor(points,now), days7 = growthFor(points,now,7*DAY);
     if (day1 && row.entries?.length) baselines24h++;
     if (days7 && row.entries?.length) baselines7d++;
-    const entry = row.entries?.filter(v=>v.recognizedLicense).sort((a,b)=>b.quality-a.quality)[0];
+    const entry = row.entries?.filter(v=>v.recognizedLicense).sort(compareEntries)[0];
     // Confirmed licensing is a recommendation gate. Missing licenses never imply permission.
     if (!entry) continue;
     const card = rowFrom(repo,entry,checked,observe,paths,catalog);
