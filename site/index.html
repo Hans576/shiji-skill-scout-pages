@@ -1227,10 +1227,8 @@ function validateBackup(data) {
     throw Error('invalid backup');
   }
   const catalogIds = new Set(RAW_DATA.skills.map(s=>s.id));
-  for (const live of data.liveCrawled || []) {
-    if (catalogIds.has(live.id)) throw Error('duplicate skill id');
-    catalogIds.add(live.id);
-  }
+  // A fresh radar row may overlay its own public catalog ID.
+  for (const live of data.liveCrawled || []) catalogIds.add(live.id);
   if (data.privateSkills.some(s=>catalogIds.has(s.id))) throw Error('duplicate skill id');
   return {
     savedIds:[...new Set(data.savedIds)], privateSkills:data.privateSkills, liveCrawled:data.liveCrawled || [],
@@ -1814,7 +1812,9 @@ async function fetchLiveGithubRadar(silent = false) {
     userState.liveCrawled = [...verified.values(), ...kept];
     const saved = saveUserState();
     if (!silent && ui.view === 'radar') ui.radarTab = 'live';
-    const status = data.status === 'stale' ? '显示上次采样' : data.status === 'partial' ? '已读取部分采集结果' : '已读取共享榜单';
+    const expired = Date.now() - usableSample(data.sampledAt) > 2 * 60 * 60 * 1000;
+    const status = expired ? '最新采样已超过两小时' : data.status === 'stale' ? '显示上次采样' :
+      data.status === 'partial' ? '已读取部分采集结果' : '已读取共享榜单';
     ui.radarNotice = status + ' · ' + localDate(data.sampledAt) + ' · ' + verified.size + ' 项' + (saved === false ? ' · 本页未写入存档' : '');
     if (!silent) toast(ui.radarNotice);
   } catch (err) {
