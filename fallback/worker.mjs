@@ -66,7 +66,7 @@ export async function checkSlot(scheduledTime, token, fetchImpl = fetch, now = D
     },
     body: JSON.stringify({ ref: "main", inputs: { external_slot: slot } }),
     signal: AbortSignal.timeout(6_000),
-    redirect: "error",
+    redirect: "manual",
   });
   if (!response.ok) throw new Error(`GitHub dispatch HTTP ${response.status}`);
   return { result: "dispatched", slot, ...(radarError ? { radarError } : {}) };
