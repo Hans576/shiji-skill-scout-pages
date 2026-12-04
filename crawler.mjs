@@ -638,10 +638,17 @@ async function main() {
     }
     throw new Error('Pages still does not serve snapshot ' + snapshotToVerify);
   }
+  const event = process.env.GITHUB_EVENT_NAME || 'manual';
+  if (event === 'push') {
+    const saved = await readJson(values.output,null);
+    await workflowOutput(saved?.snapshotId || '',true);
+    console.log('Using saved radar data for site release.');
+    return;
+  }
   const token = process.env.GITHUB_TOKEN;
   if (!token) throw new Error('GITHUB_TOKEN is required for a scheduled run');
   const [catalog,state,old] = await Promise.all([readCatalog(values.catalog),readJson(values.state,{}),readJson(values.output,null)]);
-  const now=Date.now(), schedule=process.env.RADAR_SCHEDULE || '', event=process.env.GITHUB_EVENT_NAME || 'manual';
+  const now=Date.now(), schedule=process.env.RADAR_SCHEDULE || '';
   const attempt = scheduledAttempt({ now, event, schedule, createdAt:Date.parse(process.env.RADAR_RUN_CREATED_AT || ''),
     externalSlot:process.env.RADAR_EXTERNAL_SLOT });
   if (event === 'schedule' && !attempt) console.warn('::warning::Could not assign this scheduled run to a sampling slot.');
@@ -668,8 +675,7 @@ async function main() {
   result.state.ops=ops;
   await atomicJson(values.state,result.state);
   if (!fresh) {
-    if (event === 'push') await workflowOutput(old?.snapshotId || '',true);
-    else await workflowOutput('');
+    await workflowOutput('');
     console.warn('::warning::No fresh snapshot. Saved retry state and kept the existing published data.');
     console.log(JSON.stringify({status:'stale',sampledAt:old?.sampledAt || null,...output.coverage}));
     return;

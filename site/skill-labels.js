@@ -114,6 +114,8 @@ const skillEntryPurpose = new Map(Object.entries({
   'nature-academic-search': ['学术文献检索', '引文核对'],
   'yuan1z0825/nature-skills/nature-experiment-log': ['实验日志', '实验素材整理', 'Markdown'],
   'till3005/devin-pstack/arena': ['多 Agent 并行', '方案对比', '成果合并'],
+  'panaversity/learn-mcp/build-mcp-server': ['MCP 服务端', 'API 封装'],
+  'cumalibilgic/cinematic-3d-video/cinematic-3d-video': ['3D 动画', '产品展示', 'Three.js'],
   'create-skill': ['Skill 开发', 'Skill 校验'],
   'herdr': ['终端窗格管理', '终端工作区'],
   'agent-manager-skill': ['tmux', '多 Agent 管理'],

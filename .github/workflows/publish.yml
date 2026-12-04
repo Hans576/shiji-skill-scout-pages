@@ -46,7 +46,7 @@ jobs:
           else
             echo "::warning::Could not read the scheduled run creation time."
           fi
-      - name: 采集并校验 GitHub Skill
+      - name: 采样或读取已保存的快照
         id: crawl
         env:
           RADAR_SCHEDULE: ${{ github.event.schedule }}

@@ -64,6 +64,8 @@ const skillCardCopy = {
   'yuan1z0825/nature-skills/nature-academic-search': ['检索学术文献与引文', '跨来源搜索论文、核对引文并整理检索式，适合做文献综述或检查参考文献。'],
   'yuan1z0825/nature-skills/nature-experiment-log': ['整理科研实验日志', '把实验照片、语音和文字整理成 Markdown 日志，适合记录每轮实验的过程和结果。'],
   'till3005/devin-pstack/arena': ['并行起草并合并多个版本', '让多个 Agent 各做一版，再挑选底稿并吸收其他版本的长处，适合打磨文稿、设计稿或代码。'],
+  'panaversity/learn-mcp/build-mcp-server': ['搭建 MCP 服务', '把现有 API 封装成 Claude 可以调用的工具，适合给 Claude 接入内部服务或外部数据。'],
+  'cumalibilgic/cinematic-3d-video/cinematic-3d-video': ['制作 3D 动画视频', '用 Three.js 渲染 3D 动画视频，适合制作商品旋转展示、品牌标志片头或镜头漫游。'],
   'sickn33/agentic-awesome-skills/agent-manager-skill': ['管理多个本地 Agent', '用 tmux 分派任务并查看本地 Agent 的运行进度，适合并行处理多个代码模块。'],
   'jamiepine/voicebox/add-tts-engine': ['为 Voicebox 接入语音合成引擎', '为 Voicebox 接入新的文字转语音引擎并检查前后端和打包流程，适合为该项目增加播报能力。'],
   'volcengine/openviking/openviking-memory': ['找回 Agent 的历史上下文', '用 OpenViking 保存和检索 Agent 的上下文，适合恢复跨会话的项目背景和历史决定。'],
