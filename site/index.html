@@ -1542,8 +1542,7 @@ function downloadJson(value,filename) {
 const ui = {
   view: 'radar',           // radar | explore | playbooks | suites | resources | library | analytics | col:<id>
   activePlaybook: 'game',
-  radarTab: 'top',         // top | rising | weekly | niche | live
-  radarRecommendedOnly: false,
+  radarTab: 'top',          // top | weekly
   libTab: 'all',           // all | saved | private
   layout: 'grid',
   sort: 'recommend',
@@ -2429,22 +2428,15 @@ function renderRadar(full) {
   const highStars = byRepo(full.filter(s => !s._private && (getEffectiveStars(s) || 0) > 0)
     .sort((a, b) => getEffectiveStars(b) - getEffectiveStars(a) || Number(getUsage(b).complete) - Number(getUsage(a).complete)));
   const liveList = byRepo(radarActiveItems());
-  const risingGrowth = card => card.delta24h?.aboveThreshold ? card.delta24h.growth : 0;
-  const rising = liveList.filter(card=>risingGrowth(card) > 0).sort((a,b)=>risingGrowth(b)-risingGrowth(a));
   const historyCards = liveList.map(card => ({card,week:checkedDailyHistory(card.starHistory)})).filter(row => row.week);
   const periodEnd = historyCards.reduce((max,{week}) => week.toDate > max ? week.toDate : max, '');
-  const weekly = byRepo(historyCards.filter(({week}) => week.toDate === periodEnd && week.added > 0)
-    .sort((a,b) => b.week.added - a.week.added).map(({card})=>card));
-  const niche = liveList.filter(s=>s.nicheRank > 0).sort((a,b)=>a.nicheRank-b.nicheRank);
-  const tabs = {top:highStars, rising, weekly, niche, live:liveList};
-  const weeklyReference = ui.radarTab === 'rising' && !rising.length ? weekly :
-    ui.radarTab === 'niche' && !niche.length ? weekly.filter(s=>s.stars <= 500) : [];
-  const ranked = weeklyReference.length ? weeklyReference : tabs[ui.radarTab] || highStars;
-  const list = ranked.map((card, index) => ({card,index,usage:getUsage(card)}))
-    .filter(row => !ui.radarRecommendedOnly || row.usage.complete);
-  const showHistory = ui.radarTab === 'weekly' || weeklyReference.length > 0;
+  const weekly = historyCards.filter(({week}) => week.toDate === periodEnd && week.added > 0)
+    .sort((a,b) => b.week.added - a.week.added).map(({card})=>card);
+  const showHistory = ui.radarTab === 'weekly';
+  const list = showHistory ? weekly : highStars;
 
-  const cardsHtml = list.length ? `<div class="grid">${list.slice(0, 48).map(({card:s,index:idx,usage:evidence}) => {
+  const cardsHtml = list.length ? `<div class="grid">${list.slice(0, 48).map((s, idx) => {
+    const evidence = getUsage(s);
     const saved = isSaved(s.id);
     const rankCls = idx < 3 ? `rank-${idx + 1}` : '';
     const source = evidence.complete ? evidence.reference : s.sourceUrl;
@@ -2465,8 +2457,7 @@ function renderRadar(full) {
       ${showHistory ? renderDailyStars(s.starHistory) : ''}
       <div class="card-meta">
         <span>${esc(s.subcategoryV2)}</span>
-        <span>${!showHistory && ['rising','niche'].includes(ui.radarTab) ?
-          esc(deltaLabel(s)) : s.updatedAt ? '最近推送 ' + esc(s.updatedAt) : ''}</span>
+        <span>${s.updatedAt ? '最近推送 ' + esc(s.updatedAt) : ''}</span>
       </div>
       <div class="card-actions">
         <div class="card-actions-left">
@@ -2477,10 +2468,8 @@ function renderRadar(full) {
       </div>
     </article>`;
   }).join('')}</div>` : `<div class="empty-state">
-    <h3>${ui.radarRecommendedOnly && ranked.length ? '本榜暂无达到试用门槛的 Skill' : ui.radarTab === 'weekly' ? '暂无完整的 7 日星标历史' : ui.radarTab === 'rising' ? '暂无达到门槛的 24 小时净增' : ui.radarTab === 'niche' ? '暂无达到增长门槛的小众仓库' : '暂无采集结果'}</h3>
-    <p>${ui.radarRecommendedOnly && ranked.length ? '关闭筛选可查看全部热度结果。' : ui.radarTab === 'weekly' ? '待 GitHub 完成核对，按 7 个完整 GitHub 日历日的新增且仍有效的星标排序。' :
-      ui.radarTab === 'rising' ? '净增来自两次可比较的同仓采样。基线不足的仓库会继续累积记录。' :
-      '刷新可查看最新共享快照。'}</p>
+    <h3>${showHistory ? '暂无可展示的 7 日新增数据' : '暂无采集结果'}</h3>
+    <p>${showHistory ? '有完整记录且近 7 日有新增星标的仓库会显示在这里。' : '刷新可查看最新共享快照。'}</p>
   </div>`;
 
   document.getElementById('content-host').innerHTML = `
@@ -2490,16 +2479,12 @@ function renderRadar(full) {
           <span class="live-dot"></span>
           <strong style="font-size:15px;">GitHub 热门 Skill</strong>
         </div>
-        <p style="margin:0;font-size:13px;color:var(--text-secondary);">星数按仓库统计。近 24 小时榜看净增，小众榜在 500 星以内综合净增和增幅。每个仓库展示一个 Skill。</p>
+        <p style="margin:0;font-size:13px;color:var(--text-secondary);">星数按仓库统计，每个仓库展示一个代表 Skill。</p>
       </div>
       <div class="banner-actions">
-        <button class="btn btn-secondary btn-sm" id="btn-radar-recommended" aria-pressed="${ui.radarRecommendedOnly}">仅看推荐试用</button>
         <div class="seg-group">
-          <button class="seg-btn ${ui.radarTab === 'top' ? 'active' : ''}" data-radartab="top">高星总榜 (${highStars.length})</button>
-          <button class="seg-btn ${ui.radarTab === 'rising' ? 'active' : ''}" data-radartab="rising">近 24 小时净增 (${rising.length})</button>
-          <button class="seg-btn ${ui.radarTab === 'weekly' ? 'active' : ''}" data-radartab="weekly">近 7 日新增 (${weekly.length})</button>
-          <button class="seg-btn ${ui.radarTab === 'niche' ? 'active' : ''}" data-radartab="niche">小众发现 (${niche.length})</button>
-          <button class="seg-btn ${ui.radarTab === 'live' ? 'active' : ''}" data-radartab="live">近期活跃 (${liveList.length})</button>
+          <button class="seg-btn ${!showHistory ? 'active' : ''}" data-radartab="top" aria-pressed="${!showHistory}">总榜 (${highStars.length})</button>
+          <button class="seg-btn ${showHistory ? 'active' : ''}" data-radartab="weekly" aria-pressed="${showHistory}">近 7 日新增 (${weekly.length})</button>
         </div>
         <button class="btn btn-primary btn-sm" id="btn-trigger-radar" ${ui.crawling ? 'disabled' : ''}>
           <span class="${ui.crawling ? 'spin' : ''}" style="display:inline-flex;">${ICONS.refresh}</span>
@@ -2509,7 +2494,6 @@ function renderRadar(full) {
     </div>
     <div id="radar-crawl-clock" class="radar-status" aria-live="polite">${radarStatusMarkup(radarSnapshot,liveList[0]?._radarSampledAt)}</div>
     ${ui.radarNotice ? `<p class="tip" role="status">${esc(ui.radarNotice)}</p>` : ''}
-    ${weeklyReference.length ? '<p class="tip">暂无达到门槛的 24 小时数据。以下是近 7 日新增参考，统计仍有效的 Star。</p>' : ''}
     ${cardsHtml}
   `;
 }
@@ -2692,7 +2676,7 @@ function render(skipStarRefresh = false) {
   }
   if (ui.view === 'radar') {
     document.getElementById('view-title').textContent = 'GitHub 热门榜';
-    document.getElementById('view-subtitle').textContent = '查看 GitHub 仓库星标、近期活跃项目和按时间窗口统计的涨幅。';
+    document.getElementById('view-subtitle').textContent = '按仓库总星数或近 7 日新增星数查看热门 Skill。';
     headerControls.innerHTML = ''; bannerHost.innerHTML = ''; filterRegion.style.display = 'none';
     renderRadar(full); updateBatchBar(); return;
   }
@@ -3609,12 +3593,6 @@ document.addEventListener('click', e => {
   if (t.id === 'btn-ingest' || t.closest('#btn-ingest') || t.id === 'btn-empty-ingest') { showIngestModal('text'); return; }
   if (t.id === 'btn-quick-ingest-go') { const el = document.getElementById('quick-ingest-input'); quickIngestInput(el?.value); return; }
   if (t.id === 'btn-trigger-radar' || t.closest('#btn-trigger-radar')) { fetchLiveGithubRadar(); return; }
-  if (t.id === 'btn-radar-recommended') {
-    ui.radarRecommendedOnly = !ui.radarRecommendedOnly;
-    render();
-    document.getElementById(t.id)?.focus();
-    return;
-  }
   if (t.id === 'btn-load-more') { ui.pageLimit += 60; render(); return; }
 
   const pbTab = t.closest('[data-playbook]'); if (pbTab) { ui.activePlaybook = pbTab.dataset.playbook; render(); return; }
