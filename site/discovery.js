@@ -42,7 +42,7 @@ const discoveryPurposeDefinitions = [
       ['剧本与选题', ['漫剧剧本与开头钩子', '短视频策划与发布']],
       ['角色、场景与分镜', ['角色与分镜美术设定']],
       ['视频生成', ['AI视频提示词与生成'], ['cartoon-3d-short']],
-      ['剪辑与动效', ['口播剪辑与视频动效', '视频拆镜与提示词反推'], ['cinecode']],
+      ['剪辑与动效', ['口播剪辑与视频动效', '视频拆镜与提示词反推'], ['cinecode', 'seam-craft']],
       ['配音、字幕与音乐', ['AI配音与自动字幕', '视频转录与内容提取', '歌词与乐曲编排', '音频制作与音乐生成']]
     ]
   },
@@ -75,7 +75,7 @@ const discoveryPurposeDefinitions = [
     steps: [
       ['Skill 查找与开发', ['找技能与封装新Skill'], ['awesome-gamedev-agent-skills']],
       ['记忆与任务交接', ['记忆留存与会话交接', '任务拆解与项目跟进']],
-      ['Agent 协作与自动化', ['多Agent协作与质检', '定时任务与自动流', '浏览器操作与桌面自动化', '第三方服务连接与自动化', 'Agent配置、连接与运行'], ['paperclip']],
+      ['Agent 协作与自动化', ['多Agent协作与质检', '定时任务与自动流', '浏览器操作与桌面自动化', '第三方服务连接与自动化', 'Agent配置、连接与运行'], ['paperclip', 'dispatching-parallel-agents']],
       ['AI 开发与评测', ['模型评测与数据集', '提示词与多Agent研究', 'AI应用SDK与网关', '向量检索与RAG知识问答', '模型训练、微调与部署', '模型用量与费用核算']]
     ]
   },
@@ -114,10 +114,34 @@ const discoveryPurposeDefinitions = [
   }
 ];
 
-const discoveryExamples = new Map(['ppt-master', 'frontend-design', 'humanizer-zh'].map((id, index) => [id, index + 1]));
 const discoveryAssignedNames = new Set(discoveryPurposeDefinitions.flatMap(purpose =>
   purpose.steps.flatMap(([, , names = []]) => names)
 ));
+
+// Choose one example per task. IDs also identify the intended version of a Skill.
+const discoveryFeaturedIds = [
+  'ppt-master',
+  'frontend-design',
+  'history-067ba8282446533b423f', // A-share and Hong Kong equity research
+  'history-f21fa66d6e1f66b9293a', // Socratic tutoring
+  'history-fa65478902e8b9c40fa5', // Wisconsin court documents
+  'gh-radar-95e8b52add53b2af82f13a59', // Independent tasks run by parallel agents
+  'history-6275140efdc5b32e3234', // Fixing video transitions
+  'history-c119ab0dbf6e8446a869', // TwinCAT motion control
+  'humanizer-zh',
+  'history-6e12933000a148e73d0a' // Local public health alerts
+];
+
+function featuredDiscoverySkills(skills) {
+  const byId = new Map(skills.map(skill => [skill.id, skill]));
+  return discoveryFeaturedIds.map(id => byId.get(id))
+    .filter(skill => skill && getSkillCardCopy(skill) && discoveryFeatureSource(skill));
+}
+
+function discoveryFeatureSource(skill) {
+  const repo = githubEntry(skill.sourceUrl)?.repo;
+  return [skill.sourceUrl, skill.skillNotes?.sourceUrl].find(url => repo && fixedSkillSource(url)?.repo === repo);
+}
 
 function buildDiscoveryPurposes(playbooks) {
   return discoveryPurposeDefinitions.map(purpose => {
