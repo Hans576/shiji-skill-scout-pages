@@ -925,7 +925,13 @@
     "input": "主题或演示需求、PDF / DOCX 等原始材料，也可提供现成 PPTX 模板。",
     "output": "可在 PowerPoint 继续编辑的 PPTX。",
     "install": "用 npx skills add hugohe3/ppt-master 安装；在技能目录按说明执行 pip install -r requirements.txt。",
-    "dependencies": "支持执行本地命令的 Agent、Python 3.10–3.14；PPTX 导出及特定功能使用 requirements.txt 中对应的库。"
+    "dependencies": "支持执行本地命令的 Agent、Python 3.10–3.14。PPTX 导出及特定功能使用 requirements.txt 中对应的库。",
+    "smokeTest": {
+      "date": "2026-12-04",
+      "scope": "将一页 SVG 导出为 PPTX。文件检查确认产物只有一页，圆角矩形和文字是两个原生对象。",
+      "input": "./samples/ppt-master/one-slide.svg",
+      "output": "./samples/ppt-master/one-slide.pptx"
+    }
   },
   "docx": {
     "status": "documented",
@@ -2054,7 +2060,7 @@ function renderRadarEvidence(card) {
     '有用法资料' : '已定位 Skill 文档';
   const license = card.evidence?.repositoryLicense;
   if (typeof license === 'string' && license) terms.push('许可 ' + license);
-  return `<div class="radar-evidence">${note} · 未实测 · ${esc(date)}${terms.length ? ' · ' + esc(terms.join('、')) : ''}</div>`;
+  return `<div class="radar-evidence">${note} · ${esc(date)}${terms.length ? ' · ' + esc(terms.join('、')) : ''}</div>`;
 }
 
 const SKILL_USAGE_FIELDS = [['purpose','用途'],['input','输入'],['output','产出'],['install','安装'],['dependencies','依赖']];
@@ -2070,16 +2076,29 @@ function skillUsage(card) {
       const value = typeof values[key] === 'string' ? values[key].trim() : '';
       return value.length >= 3 && !/^(?:[-–—]+|tbd|n\/?a|unknown|todo|待补充|待核对|待核实|未知|see\s+(?:above|below|readme|docs)|详见原文)[.。!！]?$/.test(value.toLowerCase());
     }));
-  return {curated,values,reference,complete};
+  const testedNote = PRIORITY_SKILL_NOTES[card.id];
+  const smokeTest = complete && sameSkillRevision(reference,testedNote?.sourceUrl) ? testedNote.smokeTest : null;
+  return {curated,values,reference,complete,smokeTest};
+}
+
+function recommendationLabel({complete,smokeTest}) {
+  if (smokeTest) return '推荐试用 · 已实测';
+  return complete ? '推荐试用 · 未实测' : '资料待核对';
 }
 
 function renderSkillNotes(card) {
-  const {curated,values,reference,complete} = skillUsage(card);
+  const usage = skillUsage(card);
+  const {curated,values,reference,complete,smokeTest} = usage;
   if (!curated && !card.verifiedAt) return '';
   return `<div class="drawer-section">
     <div class="drawer-section-title">Skill 用法</div>
-    <div class="radar-evidence${complete ? ' radar-recommendation' : ''}">${complete ? '推荐试用 · 未实测' : '资料待核对 · 未实测'}</div>
+    <div class="radar-evidence${complete ? ' radar-recommendation' : ''}">${recommendationLabel(usage)}</div>
     ${SKILL_USAGE_FIELDS.map(([key,label])=>`<div class="radar-evidence"><strong>${label}</strong>　${esc(values[key] || (key === 'purpose' && card.summaryClean) || '待核实')}</div>`).join('')}
+    ${smokeTest ? `<div class="radar-evidence"><strong>样例实测</strong>　${esc(smokeTest.date)} · ${esc(smokeTest.scope)}</div>
+      <div class="card-actions-left">
+        <a class="btn btn-ghost btn-xs" href="${esc(smokeTest.input)}" download>下载样例 SVG</a>
+        <a class="btn btn-ghost btn-xs" href="${esc(smokeTest.output)}" download>下载样例 PPTX</a>
+      </div>` : ''}
     <div class="card-actions-left">
       ${safeWebUrl(reference) ? `<a class="btn btn-ghost btn-xs" href="${esc(reference)}" target="_blank" rel="noopener">Skill 原文 ↗</a>` : ''}
       ${safeWebUrl(curated?.setupUrl) ? `<a class="btn btn-ghost btn-xs" href="${esc(curated.setupUrl)}" target="_blank" rel="noopener">安装与依赖来源 ↗</a>` : ''}
@@ -2442,7 +2461,7 @@ function renderRadar(full) {
         <h3 class="card-title" data-open-inspector="${esc(s.id)}">${esc(s.titleZh || s.name)}</h3>
       </div>
       <p class="card-desc">${esc(s.summaryClean || '暂无简介')}</p>
-      <div class="radar-evidence${evidence.complete ? ' radar-recommendation' : ''}">${evidence.complete ? '推荐试用 · 未实测' : '资料待核对'}</div>
+      <div class="radar-evidence${evidence.complete ? ' radar-recommendation' : ''}">${recommendationLabel(evidence)}</div>
       ${showHistory ? renderDailyStars(s.starHistory) : ''}
       <div class="card-meta">
         <span>${esc(s.subcategoryV2)}</span>
