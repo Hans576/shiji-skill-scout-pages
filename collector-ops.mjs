@@ -2,52 +2,89 @@ const MINUTE = 60_000;
 const PERIOD = 30 * MINUTE;
 const PHASE = 13 * MINUTE;
 const WINDOW = 48 * 60 * MINUTE;
+const PUBLISH_GRACE = 90 * MINUTE;
+const CRON = { '13 * * * *':13, '43 * * * *':43, '28 * * * *':28, '58 * * * *':58 };
 
 export function expectedSlot(now) {
   return Math.floor((now - PHASE) / PERIOD) * PERIOD + PHASE;
 }
 
-export function shouldCatchUp(schedule, now, old, ops) {
-  if (!schedule?.startsWith('28,58 ')) return true;
-  const sampled = Date.parse(old?.sampledAt || '');
-  const covered = (ops?.history || []).some(entry => entry.slot === expectedSlot(now) && entry.status !== 'stale');
-  return !covered || old?.status === 'stale' || !Number.isFinite(sampled) || sampled < expectedSlot(now);
+export function scheduledAttempt({ event, schedule, createdAt, externalSlot, now }) {
+  if (event === 'workflow_dispatch' && externalSlot) {
+    const slot = Date.parse(externalSlot);
+    if (slot === expectedSlot(slot) && slot <= now) return {slot, source:'external'};
+  }
+  if (event !== 'schedule' || !Object.hasOwn(CRON, schedule) || !Number.isFinite(createdAt) || createdAt > now) return null;
+  const minute = CRON[schedule];
+  const hour = 60 * MINUTE;
+  // The API gives the run creation time. Infer the closest preceding cron occurrence.
+  const due = Math.floor((createdAt - minute * MINUTE) / hour) * hour + minute * MINUTE;
+  return { slot:expectedSlot(due), source:minute % 30 === 13 ? 'scheduled' : 'catchup' };
 }
 
-export function recordAttempt(previous, {now, event, schedule, runId, status, sampled, retryPending}) {
+export function observePublication(previous, liveId, now) {
   const currentSlot = expectedSlot(now);
-  const history = (previous?.history || []).filter(x => Number.isSafeInteger(x?.slot) && x.slot >= currentSlot - WINDOW);
-  const scheduled = event === 'schedule';
-  if (scheduled) {
-    const old = history.find(x => x.slot === currentSlot);
-    const entry = { slot:currentSlot, at:now, runId:String(runId || ''),
-      source:schedule?.startsWith('28,58 ') ? 'catchup' : 'scheduled', status };
-    // A later failure must not erase a successful observation within the same slot.
-    if (!old || (status !== 'stale' && old.status === 'stale')) {
-      if (old) history.splice(history.indexOf(old),1);
-      history.push(entry);
-    }
-  }
-  const successful = history.filter(x=>x.status !== 'stale').sort((a,b)=>a.slot-b.slot);
-  const first = successful.at(0), last = successful.at(-1);
-  const firstEver = previous?.firstScheduledAt || (scheduled && status !== 'stale' ? now : null);
-  const previousAnchor = previous?.firstScheduledAt || previous?.lastAttemptAt;
-  const firstDueAt = previous?.firstDueAt ||
-    (previousAnchor ? expectedSlot(previousAnchor) : scheduled ? currentSlot : currentSlot + PERIOD);
-  const startSlot = Math.max(currentSlot - WINDOW + PERIOD, firstDueAt);
-  const endSlot = currentSlot - PERIOD;
-  const expected = Math.max(0, Math.floor((endSlot-startSlot) / PERIOD) + 1);
-  const passed = successful.filter(x=>x.slot >= startSlot && x.slot <= endSlot).length;
-  const iso = n=>n ? new Date(n).toISOString() : null;
-  const acceptance = {
-    firstSampleAt:iso(first?.at), lastSampleAt:iso(last?.at),
-    observedSlots:successful.length, missedSlots:Math.max(0,expected-passed),
-    spanHours:firstEver && last ? Math.round(Math.max(0,last.at-firstEver)/MINUTE)/60 : 0,
-    windowHours:48, expectedClosedSlots:expected, recoveredSlots:successful.filter(x=>x.source==='catchup').length
-  };
+  const history = (previous?.history || []).filter(x=>x.snapshotId && x.slot >= currentSlot - WINDOW - PUBLISH_GRACE);
+  const observed = history.find(x=>x.snapshotId === liveId && !x.publishedAt);
+  if (observed) history[history.indexOf(observed)] = {...observed,publishedAt:now};
+  return {...previous,history};
+}
+
+export function fallbackAction(attempt, now, saved, ops) {
+  if (!attempt) return 'sample';
+  const {slot} = attempt;
+  if (now >= slot + PUBLISH_GRACE) return 'expired';
+  const existing = ops.history.find(x=>x.slot === slot && x.publishedAt);
+  if (existing) return 'skip';
+  if (saved?.snapshotId && ops.history.some(x=>x.slot === slot && x.snapshotId === saved.snapshotId)) return 'publish';
+  return slot === expectedSlot(now) ? 'sample' : 'expired';
+}
+
+export function automaticSlotFor(ops, snapshotId, {fresh, attempt, now}) {
+  if (!fresh) return null;
+  const slot = expectedSlot(now);
+  const entry = ops.history.find(row=>row.slot === slot &&
+    (row.snapshotId === snapshotId || (!attempt && row.publishedAt)));
+  return entry ? new Date(entry.slot).toISOString() : null;
+}
+
+export function recordAttempt(ops, {now, attempt, runId, status, sampled, retryPending, recovered, snapshotId, hadPublishedData}) {
+  const currentSlot = expectedSlot(now);
+  const history = [...ops.history];
+  const newData = status !== 'stale' && sampled > 0 && hadPublishedData && snapshotId;
+  const onTime = attempt?.slot === currentSlot;
+  if (onTime && newData) history.push({slot:attempt.slot, source:attempt.source, at:now,
+    runId:String(runId || ''), snapshotId, status, recovered:recovered || 0});
+  const firstDueAt = ops.firstDueAt ?? (onTime ? currentSlot : currentSlot + PERIOD);
   return {
-    state:{history,firstDueAt,firstScheduledAt:firstEver,lastAttemptAt:now,lastFullVerifiedAt:status==='ok' && sampled && !retryPending ? now : previous?.lastFullVerifiedAt || null},
-    acceptance,
-    nextDueAt:iso(currentSlot+PERIOD)
+    ...ops, history, firstDueAt, lastAttemptAt:now,
+    lastFullVerifiedAt:status === 'ok' && newData && !retryPending ? now : ops.lastFullVerifiedAt || null,
+    lastAutomaticAttempt:attempt ? {...attempt, at:now, status, onTime, runId:String(runId || '')} : ops.lastAutomaticAttempt || null
   };
+}
+
+export function acceptanceFor(ops, now) {
+  // Give the latest closed slots time for deployment and Pages readback.
+  const lastSlot = expectedSlot(now - PUBLISH_GRACE);
+  const start = Math.max(lastSlot - WINDOW + PERIOD, ops.firstDueAt ?? lastSlot + PERIOD);
+  const expected = Math.max(0, Math.floor((lastSlot - start) / PERIOD) + 1);
+  const accepted = new Map();
+  const ordered = [...ops.history].filter(x=>x.slot >= start && x.slot <= lastSlot &&
+    x.publishedAt >= x.at && x.publishedAt <= x.slot + PUBLISH_GRACE).sort((a,b)=>a.publishedAt-b.publishedAt);
+  for (const entry of ordered) if (!accepted.has(entry.slot)) accepted.set(entry.slot,entry);
+  const rows = [...accepted.values()].sort((a,b)=>a.slot-b.slot);
+  const iso = n=>n ? new Date(n).toISOString() : null;
+  const scheduledSlots = rows.filter(x=>x.source==='scheduled').length;
+  const recoveredSlots = rows.filter(x=>x.source==='catchup').length;
+  const publicationPassed = expected === WINDOW / PERIOD && rows.length === expected;
+  return { windowHours:48, spanHours:expected / 2, expectedClosedSlots:expected, observedSlots:rows.length,
+    missedSlots:expected-rows.length, scheduledSlots, recoveredSlots, externalSlots:rows.filter(x=>x.source==='external').length,
+    partialSlots:rows.filter(x=>x.status==='partial').length,
+    retryRecoverySlots:rows.filter(x=>x.recovered>0).length,
+    firstSampleAt:iso(rows.at(0)?.at), lastSampleAt:iso(rows.at(-1)?.at),
+    publicationPassed, githubPassed:publicationPassed && scheduledSlots + recoveredSlots === expected };
+}
+
+export function nextDueAt(now) {
+  return new Date(expectedSlot(now) + PERIOD).toISOString();
 }

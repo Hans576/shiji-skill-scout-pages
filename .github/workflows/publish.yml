@@ -3,10 +3,18 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '13,43 * * * *'
-    - cron: '28,58 * * * *'
+    - cron: '13 * * * *'
+    - cron: '43 * * * *'
+    - cron: '28 * * * *'
+    - cron: '58 * * * *'
   workflow_dispatch:
+    inputs:
+      external_slot:
+        description: 'UTC slot from the independent scheduler. Leave blank for a manual run.'
+        type: string
 permissions: {}
+env:
+  RADAR_PUBLIC_URL: https://hans576.github.io/shiji-skill-scout-pages/data/radar.json
 concurrency:
   group: shiji-publish
   cancel-in-progress: false
@@ -16,7 +24,10 @@ jobs:
     timeout-minutes: 12
     outputs:
       publish: ${{ steps.crawl.outputs.publish }}
+      snapshot_id: ${{ steps.crawl.outputs.snapshot_id }}
+      source_sha: ${{ steps.save.outputs.source_sha }}
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v4
@@ -25,16 +36,27 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: 记录 GitHub 定时任务创建时间
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at); then
+            echo "RADAR_RUN_CREATED_AT=$created" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Could not read the scheduled run creation time."
+          fi
       - name: 采集并校验 GitHub Skill
         id: crawl
         env:
           RADAR_SCHEDULE: ${{ github.event.schedule }}
+          RADAR_EXTERNAL_SLOT: ${{ inputs.external_slot }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           mkdir -p data site/data
           node crawler.mjs --catalog site/index.html --state data/radar-state.json --output site/data/radar.json
       - name: 保存采样基线
-        if: steps.crawl.outputs.publish == 'true'
+        id: save
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -43,20 +65,25 @@ jobs:
             git commit -m 'Update Skill radar measurements'
             git push origin HEAD:main
           fi
+          echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: 生成云端验收摘要
         if: steps.crawl.outputs.publish == 'true'
         run: |
           node --input-type=module - <<'JS' >> "$GITHUB_STEP_SUMMARY"
           import fs from 'node:fs';
           const d=JSON.parse(fs.readFileSync('site/data/radar.json','utf8'));
-          const h=d.coverage.scheduledAcceptance;
+          const h=d.coverage?.scheduledAcceptance ?? {};
           console.log('### GitHub 采集验收');
           console.log('- 触发方式 ' + process.env.GITHUB_EVENT_NAME);
           console.log('- 最近数据 ' + d.sampledAt);
-          console.log('- 采样仓库 ' + d.coverage.repositoriesSampled + '，候选 ' + d.items.length);
-          console.log('- 定时观测 ' + h.observedSlots + '，补跑覆盖 ' + h.recoveredSlots + '，已错过时段 ' + h.missedSlots);
-          console.log('- 已观察 ' + h.spanHours.toFixed(1) + ' 小时，验收窗口 48 小时');
-          console.log('- 待续查仓库 ' + d.coverage.pendingVerification + '，待重试 ' + d.coverage.retryPending);
+          if (typeof h.githubPassed === 'boolean') {
+            console.log('- 连续 48 小时公开发布 ' + (h.publicationPassed ? '已核对' : '待核对'));
+            console.log('- 连续 48 小时由 GitHub 定时覆盖 ' + (h.githubPassed ? '已核对' : '待核对'));
+            console.log('- 已核对发布 ' + h.observedSlots + '/' + h.expectedClosedSlots + '，缺口 ' + h.missedSlots);
+            console.log('- GitHub 主采样 ' + h.scheduledSlots + '，GitHub 补采 ' + h.recoveredSlots + '，独立补采 ' + h.externalSlots);
+            console.log('- 采集部分成功 ' + h.partialSlots + '，有失败队列恢复记录的时段 ' + h.retryRecoverySlots);
+            console.log('- 待续查仓库 ' + d.coverage.pendingVerification + '，待重试 ' + d.coverage.retryPending);
+          }
           JS
       - name: 仅上传公开产物
         if: steps.crawl.outputs.publish == 'true'
@@ -67,13 +94,43 @@ jobs:
     needs: collect
     if: needs.collect.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     permissions:
+      contents: write
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.publish.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 检查待发布产物仍是 main 最新版本
+        env:
+          RELEASE_SHA: ${{ needs.collect.outputs.source_sha }}
+        run: |
+          if [ -z "$RELEASE_SHA" ] || [ "$(git rev-parse HEAD)" != "$RELEASE_SHA" ]; then
+            echo "::error::The Pages artifact no longer matches main."
+            exit 1
+          fi
       - name: 发布 GitHub Pages
         id: publish
         uses: actions/deploy-pages@v4
+      - name: 核对公开页面已返回本次快照
+        if: needs.collect.outputs.snapshot_id != ''
+        env:
+          RADAR_SNAPSHOT_ID: ${{ needs.collect.outputs.snapshot_id }}
+        run: |
+          node crawler.mjs --state data/radar-state.json --verify-published "$RADAR_SNAPSHOT_ID"
+      - name: 保存公开页面核对结果
+        if: needs.collect.outputs.snapshot_id != ''
+        run: |
+          git add data/radar-state.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Record published Skill radar snapshot'
+            git push origin HEAD:main
+          fi
