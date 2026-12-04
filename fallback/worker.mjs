@@ -1,4 +1,6 @@
 const minute = 60_000;
+const period = 30 * minute;
+const triggerOffset = 3 * minute;
 const pageUrl = "https://hans576.github.io/shiji-skill-scout-pages/data/radar.json";
 const dispatchUrl = "https://api.github.com/repos/Hans576/shiji-skill-scout-pages/actions/workflows/publish.yml/dispatches";
 
@@ -29,13 +31,16 @@ async function readRadar(slot, fetchImpl) {
 }
 
 export async function checkSlot(scheduledTime, token, fetchImpl = fetch, now = Date.now) {
-  const scheduled = new Date(scheduledTime);
-  if (![3, 33].includes(scheduled.getUTCMinutes()) || scheduledTime % minute !== 0) {
+  if (!Number.isFinite(scheduledTime)) {
     throw new Error("Unexpected fallback schedule");
   }
-  const deadline = scheduledTime + 10 * minute;
+  // Scheduled events can be represented in seconds in Cloudflare event records.
+  const eventTime = scheduledTime < 1_000_000_000_000 ? scheduledTime * 1_000 : scheduledTime;
+  // Cloudflare can deliver the cron event after its nominal minute.
+  const scheduled = Math.floor((eventTime - triggerOffset) / period) * period + triggerOffset;
+  const deadline = scheduled + 10 * minute;
   if (now() >= deadline) return { result: "expired" };
-  const target = scheduledTime - 20 * minute;
+  const target = scheduled - 20 * minute;
   const slot = new Date(target).toISOString();
   let radarError;
   const radar = await readRadar(slot, fetchImpl).catch(error => {
