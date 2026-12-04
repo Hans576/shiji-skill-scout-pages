@@ -112,6 +112,8 @@ const skillEntryPurpose = new Map(Object.entries({
   '13c-metabolic-flux': ['碳 13 示踪', '代谢通量分析'],
   'open-code-review': ['Git 代码评审', '逐行评论'],
   'nature-academic-search': ['学术文献检索', '引文核对'],
+  'yuan1z0825/nature-skills/nature-experiment-log': ['实验日志', '实验素材整理', 'Markdown'],
+  'till3005/devin-pstack/arena': ['多 Agent 并行', '方案对比', '成果合并'],
   'create-skill': ['Skill 开发', 'Skill 校验'],
   'herdr': ['终端窗格管理', '终端工作区'],
   'agent-manager-skill': ['tmux', '多 Agent 管理'],
@@ -236,7 +238,9 @@ function skillPurposeTags(skill) {
   const entryPath = String(skill.entryPath || skill.path || skill.sourceUrl || '');
   const entryName = entryPath.match(/(?:^|\/)([^/?#]+)\/SKILL\.md(?:[?#]|$)/i)?.[1]?.toLowerCase();
   const name = String(skill.name || '').trim().toLowerCase();
-  const entryTags = skillEntryPurpose.get(entryName) || skillEntryPurpose.get(name);
+  const repo = githubEntry(skill.sourceUrl)?.repo;
+  const entryTags = (repo && skillEntryPurpose.get(`${repo}/${entryName || name}`))
+    || skillEntryPurpose.get(entryName) || skillEntryPurpose.get(name);
   if (entryTags) return [...entryTags];
 
   const purpose = skill.skillNotes?.purpose || skill.details?.purpose || skill.summaryClean;
