@@ -143,6 +143,8 @@
 
     /* Bespoke Brand Logo */
     .brand-bar { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px; }
+    .brand-actions { display: flex; align-items: center; gap: 8px; }
+    .brand-actions .sidebar-toggle { display: none; }
     .brand { display: flex; align-items: center; gap: 10px; cursor: pointer; }
     .brand-logo {
       width: 36px; height: 36px; border-radius: 11px; flex-shrink: 0;
@@ -507,32 +509,7 @@
     .list-badges { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
     .list-ops { display: flex; align-items: center; gap: 4px; }
 
-    /* Playbooks Timeline */
-    .playbook-tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin-bottom: 20px; }
-    .playbook-tab {
-      text-align: left; padding: 14px 16px; border-radius: var(--radius);
-      border: 1px solid var(--border); background: var(--surface); cursor: pointer;
-      transition: all 0.18s var(--ease-spring); box-shadow: var(--shadow-xs);
-      display: flex; flex-direction: column; gap: 5px; position: relative; overflow: hidden;
-    }
-    .playbook-tab:hover { border-color: var(--border-strong); transform: translateY(-2px); box-shadow: var(--shadow-sm); }
-    .playbook-tab.active {
-      border-color: var(--primary); background: var(--surface-solid);
-      box-shadow: 0 0 0 2px var(--primary-soft), var(--shadow-sm);
-    }
-    .playbook-tab.active::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3.5px; background: var(--primary); }
-    .playbook-tab-head { display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; font-weight: 700; }
-    .playbook-tab-sub { font-size: 11.5px; color: var(--text-muted); }
-
-    .playbook-hero {
-      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
-      padding: 20px 24px; margin-bottom: 20px; box-shadow: var(--shadow-sm);
-      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px;
-    }
-    .playbook-hero h3 { margin: 0 0 5px; font-size: 19px; font-weight: 800; letter-spacing: -0.025em; }
-    .playbook-hero p { margin: 0; font-size: 13.5px; color: var(--text-secondary); max-width: 720px; }
-
-    .pipeline { display: flex; flex-direction: column; gap: 14px; }
+    /* Resource groups */
     .step-block {
       background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
       padding: 18px 20px; box-shadow: var(--shadow-xs);
@@ -551,28 +528,9 @@
     .step-head span.tip { font-size: 12.5px; color: var(--text-muted); }
     .step-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(276px, 1fr)); gap: 10px; }
 
-    .mini-skill-card {
-      border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px;
-      background: var(--bg); display: flex; flex-direction: column; gap: 7px;
-      cursor: pointer; transition: all 0.16s var(--ease-spring);
-    }
-    .mini-skill-card:hover { border-color: var(--primary); background: var(--surface-solid); box-shadow: var(--shadow-sm); transform: translateY(-2px); }
-    .mini-skill-card.is-best { border-color: rgba(13, 148, 136, 0.30); background: var(--surface-solid); }
-    .mini-skill-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-    .mini-skill-name { font-weight: 700; font-size: 13.5px; letter-spacing: -0.01em; }
-    .mini-skill-desc {
-      font-size: 12px; color: var(--text-secondary); line-height: 1.48;
-      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-    }
     .scenario-chip { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 99px; background: var(--primary-soft); color: var(--primary); border: 0; cursor: pointer; }
 
     /* Radar / Leaderboard View */
-    .radar-hero {
-      background: linear-gradient(135deg, var(--primary-soft) 0%, var(--surface) 65%);
-      border: 1px solid var(--primary-border); border-radius: var(--radius-lg);
-      padding: 20px 24px; margin-bottom: 20px;
-      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px;
-    }
     .rank-num {
       font-family: var(--mono); font-size: 13px; font-weight: 800; width: 26px; height: 26px;
       border-radius: 7px; display: grid; place-items: center; flex-shrink: 0;
@@ -738,7 +696,11 @@
 
     @media (max-width: 980px) {
       .shell { grid-template-columns: 1fr; }
-      .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+      .sidebar { position: static; height: auto; gap: 8px; padding: 10px 13px; border-right: 0; border-bottom: 1px solid var(--border); }
+      .sidebar .sidebar-toggle { display: inline-flex; }
+      .sidebar:not(.sidebar-expanded) .sidebar-tools, .sidebar:not(.sidebar-expanded) .cmd-trigger { display: none; }
+      .sidebar-discover .nav-group-head { display: none; }
+      #nav-discover { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
       .main { padding: 18px 16px 64px; }
       .kpi-strip { grid-template-columns: repeat(2, 1fr); }
       .analytics-grid { grid-template-columns: 1fr; }
@@ -747,14 +709,39 @@
     }
 
     .radar-status {display:grid;gap:4px;margin:0 0 14px;color:var(--text-secondary);font-size:12px;line-height:1.55}
+    .radar-status:empty {display:none}
     .radar-stale {color:var(--amber)}
     .radar-evidence {margin:4px 0;color:var(--text-secondary);font-size:11.5px;line-height:1.45}
-    .radar-recommendation {color:var(--primary);font-weight:600}
+    .radar-nav {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+    .weekly-growth {color:var(--primary);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
     .radar-daily {margin:4px 0;font-size:12px;color:var(--text-secondary)}
     .radar-daily summary {cursor:pointer;color:var(--primary);font-weight:600}
     .radar-daily ul {display:grid;grid-template-columns:repeat(auto-fit,minmax(40px,1fr));gap:4px;margin:6px 0;padding:0;list-style:none}
     .radar-daily li {display:flex;flex-direction:column;text-align:center;padding:3px;border-radius:5px;background:var(--primary-soft);font-variant-numeric:tabular-nums}
-    .radar-hero .seg-group {flex-wrap:wrap}
+    .discovery-filters {
+      display:grid;gap:12px;margin-bottom:14px;padding:16px 18px;
+      border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);
+    }
+    .discovery-filters[hidden] {display:none}
+    .discovery-row {display:grid;grid-template-columns:42px minmax(0,1fr);align-items:start;gap:12px}
+    .discovery-label {padding-top:6px;color:var(--text-secondary);font-size:12px;font-weight:700}
+    .discovery-choices {display:flex;flex-wrap:wrap;gap:6px}
+    .discovery-choices .cat-pill {margin:0}
+    .discovery-results {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+    .discovery-count {margin:0;font-size:12px;color:var(--text-secondary)}
+    #sort-select[hidden], #btn-empty-reset[hidden] {display:none}
+    .cat-strip:empty, .subcat-strip:empty {display:none}
+    .skill-tags {position:relative;z-index:1}
+    .list-badges {flex-wrap:wrap;max-width:235px}
+    @media (max-width:600px) {
+      #nav-discover {grid-template-columns:repeat(2,minmax(0,1fr))}
+      .brand-text .sub {display:none}
+      .discovery-filters {padding:12px}
+      .discovery-row {grid-template-columns:30px minmax(0,1fr);gap:6px}
+      .search-bar-wrap {flex-wrap:wrap}
+      .search-input-box {min-width:0}
+      .suites-grid {grid-template-columns:minmax(0,1fr)}
+    }
 </style>
 </head>
 <body>
@@ -790,9 +777,12 @@
           <span class="sub">热门采集 · 按用途分 · 个人库</span>
         </div>
       </div>
-      <button class="icon-btn" id="btn-theme" title="切换浅色 / 深色模式" aria-label="切换主题">
-        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-      </button>
+      <div class="brand-actions">
+        <button class="btn btn-secondary btn-xs sidebar-toggle" id="btn-sidebar-toggle" aria-controls="btn-open-cmd sidebar-library sidebar-footer" aria-expanded="false">我的 Skill 库</button>
+        <button class="icon-btn" id="btn-theme" title="切换浅色 / 深色模式" aria-label="切换主题">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+      </div>
     </div>
 
     <button class="cmd-trigger" id="btn-open-cmd">
@@ -804,13 +794,13 @@
     </button>
 
     <!-- Pillar 1: Discover & Radar -->
-    <div class="nav-section">
+    <div class="nav-section sidebar-discover">
       <div class="nav-group-head">发现与采集</div>
       <div class="nav-list" id="nav-discover"></div>
     </div>
 
     <!-- Pillar 2: Unified Personal Library + Collections (No more triple redundancy!) -->
-    <div class="nav-section">
+    <div class="nav-section sidebar-tools" id="sidebar-library">
       <div class="nav-group-head">
         <span>我的 Skill 库</span>
         <button class="mini-link-btn" id="btn-new-col">＋ 新建分组</button>
@@ -818,7 +808,7 @@
       <div class="nav-list" id="nav-library"></div>
     </div>
 
-    <div class="sidebar-footer">
+    <div class="sidebar-footer sidebar-tools" id="sidebar-footer">
       <button class="btn btn-primary" id="btn-ingest">
         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 5v14M5 12h14"/></svg>
         快速收录 / 上传 Skill
@@ -840,23 +830,22 @@
     <header class="page-header">
       <div class="page-title-wrap">
         <h2 id="view-title">发现广场</h2>
-        <p id="view-subtitle"></p>
       </div>
       <div class="header-controls" id="header-controls"></div>
     </header>
 
-    <div id="kpi-host"></div>
     <div id="banner-host"></div>
 
     <section id="filter-region">
+      <div class="discovery-filters" id="discovery-filters" hidden></div>
       <div class="search-bar-wrap">
         <div class="search-input-box">
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          <input id="search-input" type="search" placeholder="搜索技能名、用途、GitHub 仓库、标签或私人备注（如：漫剧、UE5、PPT、飞书、去AI味）…">
+          <input id="search-input" type="search" aria-label="搜索 Skill" placeholder="搜索 Skill">
           <button class="search-clear" id="search-clear">清空</button>
         </div>
         <select class="ctrl" id="sort-select" title="排序方式">
-          <option value="recommend">综合推荐</option>
+          <option value="recommend">默认排序</option>
           <option value="stars">GitHub Stars 最高</option>
           <option value="variants">多版本优先</option>
           <option value="name">名称 A-Z</option>
@@ -869,8 +858,6 @@
 
       <div class="toolbar" id="filter-toolbar">
         <div class="toolbar-left" id="toolbar-left">
-          <label class="switch-label" id="wrap-fold"><input type="checkbox" id="toggle-fold" checked> 合并同系列工具包</label>
-          <label class="switch-label" id="wrap-hide-local"><input type="checkbox" id="toggle-hide-local" checked> 只看精选与 GitHub 发现</label>
           <button class="btn btn-secondary btn-xs" id="btn-batch-mode">批量管理</button>
         </div>
         <div class="toolbar-right">
@@ -1241,7 +1228,7 @@
   function documentFor(skill) {
     if (recordCache.has(skill)) return recordCache.get(skill);
     const variants = Array.isArray(skill.variants) ? skill.variants : [];
-    const tags = [skill.tags,skill.aliases,skill.searchAliases].filter(Array.isArray).flat().filter(x=>typeof x==='string');
+    const tags = [skill.tags,skill.aliases,skill.searchAliases,skillPurposeTags(skill)].filter(Array.isArray).flat().filter(x=>typeof x==='string');
     const normalizedTags = tags.map(phrase);
     const name = phrase(skill.name);
     const identities = [skill,...variants].flatMap(s => [s.sourceUrl,s.fileUrl,s.sourceSnapshotUrl,s.repo,...(Array.isArray(s.sourceAliases)?s.sourceAliases:[])].filter(Boolean).map(identity).filter(Boolean));
@@ -1379,6 +1366,8 @@
 })();
 
 </script>
+<script src="./skill-labels.js"></script>
+<script src="./discovery.js"></script>
 <script>
 const STORAGE_KEY = 'skill-scout.workbench.v3';
 const THEME_KEY = 'skill-scout.theme';
@@ -1395,10 +1384,10 @@ for (const skill of RAW_DATA.skills) {
 }
 const SUBCATEGORIES = RAW_DATA.subcategories || {};
 const PLAYBOOKS = RAW_DATA.playbooks || [];
+const DISCOVERY_PURPOSES = buildDiscoveryPurposes(PLAYBOOKS);
 const OVERLAPS = RAW_DATA.overlapGroups || [];
 const RESOURCES = RAW_DATA.resources || [];
 const OVERLAP_MAP = new Map(OVERLAPS.map(o => [o.id, o]));
-const SCENARIO_LABEL = Object.fromEntries(PLAYBOOKS.map(p => [p.id, p.title.replace('我要做', '')]));
 const COL_COLORS = ['#4338CA', '#0D9488', '#D97706', '#7C3AED', '#E11D48', '#0284C7'];
 
 const ICONS = {
@@ -1540,8 +1529,10 @@ function downloadJson(value,filename) {
 }
 
 const ui = {
-  view: 'radar',           // radar | explore | playbooks | suites | resources | library | analytics | col:<id>
-  activePlaybook: 'game',
+  view: 'radar',
+  industry: '',
+  purpose: '',
+  step: '',
   radarTab: 'top',          // top | weekly
   libTab: 'all',           // all | saved | private
   layout: 'grid',
@@ -1550,8 +1541,6 @@ const ui = {
   subcategory: '',
   suiteFocus: '',
   query: '',
-  foldSuites: true,
-  hideLocal: false,
   searchDirection: '',
   trust: '',
   eco: '',
@@ -1811,6 +1800,8 @@ function allSkills() {
 const isSaved = id => userState.savedIds.includes(id);
 
 function getScopedSkills(full) {
+  if (ui.view === 'explore') return full.filter(s => !s._private && safeWebUrl(s.sourceUrl));
+  if (ui.view === 'suites') return full.filter(s => s.suiteId === ui.suiteFocus);
   if (ui.view === 'library') {
     if (ui.libTab === 'saved') return full.filter(s => isSaved(s.id));
     if (ui.libTab === 'private') return full.filter(s => s._private);
@@ -2042,26 +2033,6 @@ function checkedDailyHistory(history) {
     aboveThreshold:history.aboveThreshold === true};
 }
 
-function evidenceLabel(card) {
-  const evidence = card.evidence || {};
-  const tags = [
-    ['hasInputs','输入'], ['hasOutputs','产出'], ['hasSteps','步骤'], ['hasExample','示例'],
-    ['dependenciesMentioned','依赖说明'], ['repositoryReadme','README']
-  ];
-  return tags.filter(([key]) => evidence[key] === true).map(([,label]) => label);
-}
-
-function renderRadarEvidence(card) {
-  const date = localDate(card.verifiedAt);
-  if (!date) return '';
-  const terms = evidenceLabel(card);
-  const note = card.skillNotes?.status === 'documented' || card.qualityTier === 'practical' ?
-    '有用法资料' : '已定位 Skill 文档';
-  const license = card.evidence?.repositoryLicense;
-  if (typeof license === 'string' && license) terms.push('许可 ' + license);
-  return `<div class="radar-evidence">${note} · ${esc(date)}${terms.length ? ' · ' + esc(terms.join('、')) : ''}</div>`;
-}
-
 const SKILL_USAGE_FIELDS = [['purpose','用途'],['input','输入'],['output','产出'],['install','安装'],['dependencies','依赖']];
 
 function skillUsage(card) {
@@ -2080,26 +2051,39 @@ function skillUsage(card) {
   return {curated,values,reference,complete,smokeTest};
 }
 
-function recommendationLabel({complete,smokeTest}) {
-  if (smokeTest) return '推荐试用 · 已实测';
-  return complete ? '推荐试用 · 未实测' : '资料待核对';
+function skillDisplayTitle(skill) {
+  const title = typeof skill.titleZh === 'string' ? skill.titleZh.trim() : '';
+  return !title || /^(?:原文已定位\s*·|用途待核实$)/.test(title) ? skill.name : title;
+}
+
+function skillDisplayPurpose(skill) {
+  const purpose = typeof skill.summaryClean === 'string' ? skill.summaryClean.trim() : '';
+  if (skill._private) return purpose;
+  return purpose && !/^(?:用途待核实|已定位 SKILL\.md，详细用途待核实|暂无简介)/.test(purpose) ? purpose : '';
+}
+
+function renderSkillTags(skill) {
+  const tags = skillPurposeTags(skill);
+  return tags.length ? '<div class="badges skill-tags">' +
+    tags.map(tag => '<span class="badge b-cat">' + esc(tag) + '</span>').join('') + '</div>' : '';
 }
 
 function renderSkillNotes(card) {
-  const usage = skillUsage(card);
-  const {curated,values,reference,complete,smokeTest} = usage;
+  const {curated,values,reference,smokeTest} = skillUsage(card);
   if (!curated && !card.verifiedAt) return '';
+  const fields = SKILL_USAGE_FIELDS.filter(([key]) => key !== 'purpose' &&
+    typeof values[key] === 'string' && values[key].trim() && !/^(?:[-–—]+|待补充|待核对|待核实|未知|详见原文)[。.]?$/.test(values[key].trim()));
+  if (!fields.length && !smokeTest) return '';
   return `<div class="drawer-section">
-    <div class="drawer-section-title">Skill 用法</div>
-    <div class="radar-evidence${complete ? ' radar-recommendation' : ''}">${recommendationLabel(usage)}</div>
-    ${SKILL_USAGE_FIELDS.map(([key,label])=>`<div class="radar-evidence"><strong>${label}</strong>　${esc(values[key] || (key === 'purpose' && card.summaryClean) || '待核实')}</div>`).join('')}
-    ${smokeTest ? `<div class="radar-evidence"><strong>样例实测</strong>　${esc(smokeTest.date)} · ${esc(smokeTest.scope)}</div>
+    <div class="drawer-section-title">使用信息</div>
+    ${fields.map(([key,label])=>`<div class="radar-evidence"><strong>${label}</strong>　${esc(values[key])}</div>`).join('')}
+    ${smokeTest ? `<div class="radar-evidence"><strong>样例</strong>　${esc(smokeTest.date)} · ${esc(smokeTest.scope)}</div>
       <div class="card-actions-left">
         <a class="btn btn-ghost btn-xs" href="${esc(smokeTest.input)}" download>下载样例 SVG</a>
         <a class="btn btn-ghost btn-xs" href="${esc(smokeTest.output)}" download>下载样例 PPTX</a>
       </div>` : ''}
     <div class="card-actions-left">
-      ${safeWebUrl(reference) ? `<a class="btn btn-ghost btn-xs" href="${esc(reference)}" target="_blank" rel="noopener">Skill 原文 ↗</a>` : ''}
+      ${safeWebUrl(reference) && reference !== card.sourceUrl ? `<a class="btn btn-ghost btn-xs" href="${esc(reference)}" target="_blank" rel="noopener">Skill 原文 ↗</a>` : ''}
       ${safeWebUrl(curated?.setupUrl) ? `<a class="btn btn-ghost btn-xs" href="${esc(curated.setupUrl)}" target="_blank" rel="noopener">安装与依赖来源 ↗</a>` : ''}
     </div>
   </div>`;
@@ -2112,21 +2096,12 @@ function checkedDelta(raw, stars) {
   return {growth:raw.growth, baseStars:raw.baseStars, hours:raw.hours, aboveThreshold:raw.aboveThreshold === true};
 }
 
-function deltaLabel(card, includeRate = true) {
-  const delta = card.delta24h;
-  if (!delta) return '';
-  const net = (delta.growth > 0 ? '+' : '') + delta.growth.toLocaleString('zh-CN');
-  const rate = includeRate && delta.baseStars > 0 ?
-    ' · ' + (delta.growth / delta.baseStars).toLocaleString('zh-CN', {style:'percent', maximumFractionDigits:2, signDisplay:'exceptZero'}) : '';
-  return `约 ${Math.round(delta.hours)} 小时净增 ${net}${rate}`;
-}
-
 function renderDailyStars(history, expanded = false) {
   const week = checkedDailyHistory(history);
   if (!week) return '';
   return `<details class="radar-daily"${expanded ? ' open' : ''}>
-    <summary>近 7 个完整 GitHub 日历日新增且仍有效 +${week.added.toLocaleString('zh-CN')}</summary>
-    <div>${esc(week.fromDate)} 至 ${esc(week.toDate)}${week.aboveThreshold && week.threshold ? ' · 达到涨幅门槛 +' + week.threshold : ''}</div>
+    <summary>近 7 日新增 Star +${week.added.toLocaleString('zh-CN')}</summary>
+    <div>${esc(week.fromDate)} 至 ${esc(week.toDate)}（UTC）</div>
     <ul aria-label="GitHub 仓库每日新增且仍有效的 Star">
     ${week.days.map(day => `<li><time datetime="${esc(day.date)}">${esc(day.date.slice(5))}</time><strong>+${day.added.toLocaleString('zh-CN')}</strong></li>`).join('')}
     </ul>
@@ -2134,47 +2109,9 @@ function renderDailyStars(history, expanded = false) {
 }
 
 function radarStatusMarkup(data, localLast) {
-  const c = data?.coverage || {};
-  const sampledAt = data?.sampledAt || localLast;
-  const stale = usableSample(sampledAt) && Date.now() - usableSample(sampledAt) >= RADAR_STALE_MS;
-  const periodLabel = stale ? '采集延迟 · 显示最近有效快照' : data?.status === 'stale' ? '显示上次有效快照' :
-    data?.status === 'partial' ? '本轮覆盖不完整' : data?.status === 'ok' ? '本轮采样已同步' : '等待共享采样';
-  const metadata = [[sampledAt,'快照'],[data?.attemptedAt || c.attemptedAt,'最近尝试'],
-    [data?.lastFullVerifiedAt || c.lastFullVerifiedAt,'最近正常采样']];
-  const nextDueAt = data?.nextDueAt || c.nextDueAt;
-  const due = typeof nextDueAt === 'string' ? Date.parse(nextDueAt) : NaN;
-  const next = Number.isFinite(due) ? (due <= Date.now() ? '计划采样已到期' : '下次计划采样') + ' ' +
-    new Date(due).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
-  const count = value => Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString('zh-CN') : '';
-  const counters = ['repositoriesSampled','checkedEntries','pendingVerification','retryPending'].map((key,i) => {
-    const n = count(c[key]);
-    return n !== '' ? ['仓库采样','已核对入口','待核对仓库','待重试仓库'][i] + ' ' + n : '';
-  });
-  if (count(c.discoveryLanes) !== '' && count(c.totalLanes) !== '') counters.push('发现来源 ' + count(c.discoveryLanes) + '/' + count(c.totalLanes));
-  if (count(c.history?.available) !== '') counters.push('近 7 日历史已核齐 ' + count(c.history.available));
-  if (count(c.baselines24h) !== '') counters.push('24 小时可比较 ' + count(c.baselines24h));
-  if (count(c.quality?.documented) !== '') counters.push('有查阅资料 ' + count(c.quality.documented));
-  if (count(c.quality?.practical) !== '') counters.push('有用法证据 ' + count(c.quality.practical));
-  if (count(c.quality?.needsValidation) !== '') counters.push('仍需补核 ' + count(c.quality.needsValidation));
-  if (count(c.failedChecks) !== '') counters.push('本轮核对失败 ' + count(c.failedChecks));
-  if (count(c.history?.failed) !== '') counters.push('历史采样失败 ' + count(c.history.failed));
-  const timings = [periodLabel,...metadata.map(([at,label])=>localDate(at) ? label + ' ' + localDate(at) : ''),next].filter(Boolean);
-  const acceptance = c.scheduledAcceptance;
-  const runSpan = Number.isFinite(acceptance?.spanHours) && acceptance.spanHours >= 0 &&
-    Number.isFinite(acceptance?.windowHours) && acceptance.windowHours > 0
-      ? Math.floor(acceptance.spanHours * 10) / 10 + '/' + acceptance.windowHours + ' 小时' : '';
-  const observation = [runSpan ? '定时采样已观察 ' + runSpan : '',
-    acceptance?.githubPassed === true ? 'GitHub 定时已覆盖连续 48 小时' : '',
-    count(acceptance?.observedSlots) === '' ? '' : '已核对公开发布 ' + count(acceptance.observedSlots) + '/' + count(acceptance.expectedClosedSlots) + ' 个时段',
-    count(acceptance?.missedSlots) === '' ? '' : '缺口 ' + count(acceptance.missedSlots),
-    count(acceptance?.scheduledSlots) === '' ? '' : 'GitHub 主采 ' + count(acceptance.scheduledSlots),
-    count(acceptance?.recoveredSlots) === '' ? '' : 'GitHub 补采 ' + count(acceptance.recoveredSlots),
-    count(acceptance?.externalSlots) === '' ? '' : '独立补采 ' + count(acceptance.externalSlots),
-    count(acceptance?.partialSlots) === '' ? '' : '部分成功 ' + count(acceptance.partialSlots),
-    count(acceptance?.retryRecoverySlots) === '' ? '' : '失败队列恢复时段 ' + count(acceptance.retryRecoverySlots),
-    localDate(acceptance?.firstSampleAt) ? '从 ' + localDate(acceptance.firstSampleAt) : '',
-    localDate(acceptance?.lastSampleAt) ? '至 ' + localDate(acceptance.lastSampleAt) : ''].filter(Boolean);
-  return `<strong class="${stale || data?.status === 'stale' ? 'radar-stale' : ''}">${esc(timings.join(' · '))}</strong>${counters.some(Boolean) ? `<span>${esc(counters.filter(Boolean).join(' · '))}</span>` : ''}${observation.length ? `<span>${esc(observation.join(' · '))}</span>` : ''}`;
+  const sampledAt = usableSample(data?.sampledAt || localLast);
+  return data?.status === 'stale' || (sampledAt && Date.now() - sampledAt >= RADAR_STALE_MS)
+    ? '<strong class="radar-stale">采集延迟 · 显示最近结果</strong>' : '';
 }
 
 function updateRadarClock() {
@@ -2216,7 +2153,7 @@ function normalizeRadarItem(raw, at, growthEnabled) {
     suiteName: p.suiteName || '',
     ecosystem: p.ecosystem || 'GitHub',
     trustTier: known?.trustTier || 'github',
-    trustLabel: known?.trustLabel || '已定位 SKILL.md · 未实测',
+    trustLabel: known?.trustLabel || 'GitHub 源文件',
     trustRank: known?.trustRank || 3,
     variantCount: known?.variantCount || 1,
     variants: known?.variants || [],
@@ -2307,20 +2244,16 @@ async function fetchLiveGithubRadar(silent = false) {
 // ============================================================
 function renderSidebar(full) {
   const myTotal = full.filter(s => s._private || isSaved(s.id)).length;
-  const highStarCount = full.filter(s => (getEffectiveStars(s) || 0) >= 100).length;
-  const suiteCount = Object.keys(RAW_DATA.suites).length;
 
   const discoverItems = [
-    ['radar', ICONS.radar, 'GitHub 热门榜', highStarCount],
-    ['explore', ICONS.compass, '发现广场', full.length],
-    ['playbooks', ICONS.target, '按场景找 Skill', PLAYBOOKS.length],
-    ['suites', ICONS.layers, '成套工具包', suiteCount],
-    ['resources', ICONS.palette, '设计灵感站', RESOURCES.length]
+    ['radar', ICONS.radar, 'GitHub 热门榜'],
+    ['explore', ICONS.compass, '发现广场'],
+    ['suites', ICONS.layers, '成套工具包'],
+    ['resources', ICONS.palette, '设计灵感站']
   ];
-  document.getElementById('nav-discover').innerHTML = discoverItems.map(([k, icon, label, count]) =>
-    `<button class="nav-item ${ui.view === k ? 'active' : ''}" data-view="${k}">
+  document.getElementById('nav-discover').innerHTML = discoverItems.map(([k, icon, label]) =>
+    `<button class="nav-item ${ui.view === k ? 'active' : ''}" data-view="${k}" ${ui.view === k ? 'aria-current="page"' : ''}>
       <span class="nav-item-left">${icon}<span>${label}</span></span>
-      <span class="nav-count">${count}</span>
     </button>`
   ).join('');
 
@@ -2341,75 +2274,8 @@ function renderSidebar(full) {
 }
 
 // ============================================================
-// Dedicated Views: Playbooks / Radar / Suites / Resources / Analytics
+// Dedicated Views: Radar / Suites / Resources / Analytics
 // ============================================================
-function renderPlaybooks(full) {
-  const byId = new Map(full.map(s => [s.id, s]));
-  const current = PLAYBOOKS.find(p => p.id === ui.activePlaybook) || PLAYBOOKS[0];
-  const allPbIds = [...new Set(current.steps.flatMap(st => st.skillIds))];
-
-  const tabsHtml = PLAYBOOKS.map(p => {
-    const cnt = new Set(p.steps.flatMap(st => st.skillIds)).size;
-    return `<button class="playbook-tab ${p.id === current.id ? 'active' : ''}" data-playbook="${esc(p.id)}">
-      <div class="playbook-tab-head"><span>${esc(p.title.replace('我要做', ''))}</span><span class="nav-count">${cnt}</span></div>
-      <div class="playbook-tab-sub">${p.steps.length} 个实战工序</div>
-    </button>`;
-  }).join('');
-
-  const stepsHtml = current.steps.map((st, idx) => {
-    const bestSet = new Set(st.bestPickIds || []);
-    const cleanStepName = st.name.replace(/^\d+\.\s*/, '');
-    const cards = st.skillIds.map(id => {
-      const s = byId.get(id);
-      if (!s) return '';
-      const saved = isSaved(s.id);
-      const isBest = bestSet.has(s.id);
-      return `<div class="mini-skill-card ${isBest ? 'is-best' : ''}" data-open-inspector="${esc(s.id)}">
-        <div class="mini-skill-top">
-          <div style="display:flex;align-items:center;gap:6px;min-width:0;">
-            <span class="trust-dot dot-${esc(s.trustTier)}" title="${esc(s.trustLabel)}"></span>
-            <span class="mini-skill-name">${esc(s.titleZh || s.name)}</span>
-          </div>
-          <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
-            ${isBest ? '<span class="badge b-best">首选</span>' : ''}
-            <button class="star-btn ${saved ? 'saved' : ''}" style="width:24px;height:24px;" data-save="${esc(s.id)}" title="${saved ? '取消收藏' : '收入个人库'}">${saved ? ICONS.starFill : ICONS.star}</button>
-          </div>
-        </div>
-        <div class="mini-skill-desc">${esc(s.summaryClean || '')}</div>
-        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--text-muted);margin-top:2px;">
-          <span>${esc(s.subcategoryV2)}${getEffectiveStars(s) !== null ? ` · ★ ${fmtGhStars(getEffectiveStars(s))}` : ''}</span>
-          <span style="color:var(--primary);font-weight:600;">检视 →</span>
-        </div>
-      </div>`;
-    }).join('');
-    return `<div class="step-block anim-in" style="animation-delay:${idx * 45}ms">
-      <div class="step-head">
-        <div class="step-head-left">
-          <span class="step-num">0${idx + 1}</span>
-          <h4>${esc(cleanStepName)}</h4>
-        </div>
-        <span class="tip">${esc(st.tip)}</span>
-      </div>
-      <div class="step-cards">${cards}</div>
-    </div>`;
-  }).join('');
-
-  document.getElementById('content-host').innerHTML = `
-    <div class="playbook-tabs">${tabsHtml}</div>
-    <div class="playbook-hero anim-in">
-      <div>
-        <h3>${esc(current.title)}</h3>
-        <p>${esc(current.subtitle)}</p>
-      </div>
-      <div class="banner-actions">
-        <button class="btn btn-primary btn-sm" id="btn-playbook-save-col" data-pb-id="${esc(current.id)}">存为我的分组（${allPbIds.length}）</button>
-        <button class="btn btn-secondary btn-sm" id="btn-playbook-copy-prompt" data-pb-id="${esc(current.id)}">复制整套工序给 AI</button>
-      </div>
-    </div>
-    <div class="pipeline">${stepsHtml}</div>
-  `;
-}
-
 function renderRadar(full) {
   const usage = new Map();
   const getUsage = card => {
@@ -2440,25 +2306,20 @@ function renderRadar(full) {
     const saved = isSaved(s.id);
     const rankCls = idx < 3 ? `rank-${idx + 1}` : '';
     const source = evidence.complete ? evidence.reference : s.sourceUrl;
+    const purpose = skillDisplayPurpose(s);
     return `<article class="card anim-in" style="animation-delay:${Math.min(idx * 22, 320)}ms">
       <div class="card-top">
         <div style="display:flex;align-items:center;gap:8px;">
           <span class="rank-num ${rankCls}">${idx + 1}</span>
-          ${renderGhStarPill(s) || '<span class="badge b-hot">NEW</span>'}
-          <span class="badge b-cat">${esc(s.categoryV2)}</span>
+          ${showHistory ? `<span class="weekly-growth">近 7 日新增 +${s.starHistory.added.toLocaleString('zh-CN')}</span>` : renderGhStarPill(s)}
         </div>
         <button class="star-btn ${saved ? 'saved' : ''}" data-save="${esc(s.id)}" title="${saved ? '移出个人库' : '收入个人库'}">${saved ? ICONS.starFill : ICONS.star}</button>
       </div>
       <div class="card-head">
-        <h3 class="card-title" data-open-inspector="${esc(s.id)}">${esc(s.titleZh || s.name)}</h3>
+        <h3 class="card-title" data-open-inspector="${esc(s.id)}">${esc(skillDisplayTitle(s))}</h3>
       </div>
-      <p class="card-desc">${esc(s.summaryClean || '暂无简介')}</p>
-      <div class="radar-evidence${evidence.complete ? ' radar-recommendation' : ''}">${recommendationLabel(evidence)}</div>
-      ${showHistory ? renderDailyStars(s.starHistory) : ''}
-      <div class="card-meta">
-        <span>${esc(s.subcategoryV2)}</span>
-        <span>${s.updatedAt ? '最近推送 ' + esc(s.updatedAt) : ''}</span>
-      </div>
+      ${purpose ? `<p class="card-desc">${esc(purpose)}</p>` : ''}
+      ${renderSkillTags(s)}
       <div class="card-actions">
         <div class="card-actions-left">
           <button class="btn btn-secondary btn-xs" data-open-inspector="${esc(s.id)}">查看详情</button>
@@ -2469,28 +2330,18 @@ function renderRadar(full) {
     </article>`;
   }).join('')}</div>` : `<div class="empty-state">
     <h3>${showHistory ? '暂无可展示的 7 日新增数据' : '暂无采集结果'}</h3>
-    <p>${showHistory ? '有完整记录且近 7 日有新增星标的仓库会显示在这里。' : '刷新可查看最新共享快照。'}</p>
   </div>`;
 
   document.getElementById('content-host').innerHTML = `
-    <div class="radar-hero anim-in">
-      <div>
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
-          <span class="live-dot"></span>
-          <strong style="font-size:15px;">GitHub 热门 Skill</strong>
-        </div>
-        <p style="margin:0;font-size:13px;color:var(--text-secondary);">星数按仓库统计，每个仓库展示一个代表 Skill。</p>
+    <div class="radar-nav">
+      <div class="seg-group" aria-label="榜单">
+        <button class="seg-btn ${!showHistory ? 'active' : ''}" data-radartab="top" aria-pressed="${!showHistory}">总榜</button>
+        <button class="seg-btn ${showHistory ? 'active' : ''}" data-radartab="weekly" aria-pressed="${showHistory}">近 7 日新增</button>
       </div>
-      <div class="banner-actions">
-        <div class="seg-group">
-          <button class="seg-btn ${!showHistory ? 'active' : ''}" data-radartab="top" aria-pressed="${!showHistory}">总榜 (${highStars.length})</button>
-          <button class="seg-btn ${showHistory ? 'active' : ''}" data-radartab="weekly" aria-pressed="${showHistory}">近 7 日新增 (${weekly.length})</button>
-        </div>
         <button class="btn btn-primary btn-sm" id="btn-trigger-radar" ${ui.crawling ? 'disabled' : ''}>
           <span class="${ui.crawling ? 'spin' : ''}" style="display:inline-flex;">${ICONS.refresh}</span>
-          ${ui.crawling ? '读取中…' : '刷新共享榜单'}
+          ${ui.crawling ? '读取中…' : '刷新'}
         </button>
-      </div>
     </div>
     <div id="radar-crawl-clock" class="radar-status" aria-live="polite">${radarStatusMarkup(radarSnapshot,liveList[0]?._radarSampledAt)}</div>
     ${ui.radarNotice ? `<p class="tip" role="status">${esc(ui.radarNotice)}</p>` : ''}
@@ -2587,7 +2438,7 @@ function renderAnalytics(full) {
   ];
   const trustBars = trustDefs.filter(([code]) => (trustCounts[code] || 0) > 0).map(([code, label, color]) => {
     const n = trustCounts[code] || 0, pct = ((n / full.length) * 100).toFixed(1);
-    return `<div class="bar-row" data-jump-trust="${code}">
+    return `<div class="bar-row"${code === 'local' ? '' : ` data-jump-trust="${code}"`}>
       <div class="bar-head"><span>${label}</span><span style="font-family:var(--mono);color:var(--text-secondary);">${n} (${pct}%)</span></div>
       <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${color};"></div></div>
     </div>`;
@@ -2596,15 +2447,13 @@ function renderAnalytics(full) {
   const overlapCards = OVERLAPS.map(og => {
     const pills = og.memberIds.map(mid => {
       const sk = byId.get(mid); if (!sk) return '';
-      const isRec = mid === og.recommendedId;
-      return `<button class="badge ${isRec ? 'b-best' : 'b-cat'}" style="border:0;cursor:pointer;" data-open-inspector="${esc(mid)}">${esc(sk.name)}${isRec ? ' · 首选' : ''}</button>`;
+      return `<button class="badge b-cat" style="border:0;cursor:pointer;" data-open-inspector="${esc(mid)}">${esc(sk.name)}</button>`;
     }).join('');
     return `<div class="overlap-card">
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <strong style="font-size:13.5px;">${esc(og.title)}</strong>
         <span style="font-family:var(--mono);font-size:11px;color:var(--text-muted);">${og.memberIds.length} 项</span>
       </div>
-      <p style="margin:0;font-size:12px;color:var(--text-secondary);line-height:1.5;">${esc(og.reason)}</p>
       <div class="badges">${pills}</div>
     </div>`;
   }).join('');
@@ -2622,17 +2471,15 @@ function renderAnalytics(full) {
 
   document.getElementById('content-host').innerHTML = `
     <div class="analytics-grid anim-in">
-      <div class="panel"><h3>全库场景分布（点击跳转筛选）</h3><p class="sub">当前共 ${full.length} 个去重主版本 Skill</p><div class="bar-list">${catBars}</div></div>
-      <div class="panel"><h3>来源可信度结构</h3><p class="sub">按「我上传的 > 精选已核验 > 社区精选 > GitHub 采集 > 本机盘点」自动择优</p><div class="bar-list">${trustBars}</div></div>
+      <div class="panel"><h3>分类分布</h3><div class="bar-list">${catBars}</div></div>
+      <div class="panel"><h3>来源分布</h3><div class="bar-list">${trustBars}</div></div>
     </div>
     <div class="panel anim-in" style="margin-bottom:18px;">
-      <h3>同功能重叠项「首选推荐」指南（${OVERLAPS.length} 组）</h3>
-      <p class="sub">同类功能多个 Skill 重叠时，直接给出选型对比</p>
+      <h3>功能相近的 Skill（${OVERLAPS.length} 组）</h3>
       <div class="overlap-grid">${overlapCards}</div>
     </div>
     <div class="panel anim-in">
       <h3>已自动合并的同名与镜像版本（共 ${dups.length} 组）</h3>
-      <p class="sub">点击任意行可在右侧检视器查看被折叠的备选源</p>
       <div style="overflow-x:auto;"><table class="dup-table"><thead><tr><th>主版本</th><th>来源</th><th>分类</th><th>版本数</th><th>已折叠镜像</th></tr></thead><tbody>${dupRows}</tbody></table></div>
     </div>
   `;
@@ -2641,351 +2488,259 @@ function renderAnalytics(full) {
 // ============================================================
 // Main Render Orchestrator
 // ============================================================
+function filterDiscovery(skills) {
+  const industry = discoveryIndustries.find(item => item.id === ui.industry);
+  const purpose = DISCOVERY_PURPOSES.find(item => item.id === ui.purpose);
+  const steps = purpose?.steps || [];
+  const step = steps.find(item => item.id === ui.step);
+  const choices = (label, key, items, allLabel) => `
+    <div class="discovery-row">
+      <span class="discovery-label" id="discovery-${key}">${label}</span>
+      <div class="discovery-choices" role="group" aria-labelledby="discovery-${key}">
+        ${[{id:'',label:allLabel}, ...items].map(item => {
+          const active = ui[key] === item.id;
+          return `<button class="cat-pill ${active ? 'active' : ''}" data-${key}="${esc(item.id)}" aria-pressed="${active}">${esc(item.label)}</button>`;
+        }).join('')}
+      </div>
+    </div>`;
+
+  const host = document.getElementById('discovery-filters');
+  host.innerHTML = choices('行业', 'industry', discoveryIndustries, '全部行业') +
+    choices('用途', 'purpose', DISCOVERY_PURPOSES, '全部用途') +
+    (purpose ? choices('任务', 'step', steps, '全部任务') : '');
+
+  const industryNames = new Set(industry?.names);
+  const matchedSteps = step ? [step] : steps;
+  const matched = skills.filter(skill =>
+    (!industry || industryNames.has(skill.name)) &&
+    (!purpose || matchedSteps.some(item => matchesDiscoveryStep(skill, item))) &&
+    (!ui.category || skill.categoryV2 === ui.category) &&
+    (!ui.trust || skill.trustTier === ui.trust)
+  );
+  if (ui.query) return ScoutSearch.rank(matched, ui.query);
+
+  const unfiltered = !industry && !purpose && !ui.category && !ui.trust;
+  const exampleOrder = skill => (unfiltered && discoveryExamples.get(skill.id)) || discoveryExamples.size + 1;
+  const workflowIds = new Set(matchedSteps.flatMap(item => [...item.ids]));
+  const taggedIds = new Set(matched.filter(skill => skillPurposeTags(skill).length).map(skill => skill.id));
+  return matched.sort((a, b) => exampleOrder(a) - exampleOrder(b) ||
+    Number(workflowIds.has(b.id)) - Number(workflowIds.has(a.id)) ||
+    Number(taggedIds.has(b.id)) - Number(taggedIds.has(a.id)) || a.name.localeCompare(b.name));
+}
+
 function render(skipStarRefresh = false) {
   if (!skipStarRefresh) scheduleStars();
   const full = allSkills();
   renderSidebar(full);
 
+  const title = document.getElementById('view-title');
   const filterRegion = document.getElementById('filter-region');
   const headerControls = document.getElementById('header-controls');
-  const kpiHost = document.getElementById('kpi-host');
   const bannerHost = document.getElementById('banner-host');
+  const suite = ui.view === 'suites' ? RAW_DATA.suites[ui.suiteFocus] : null;
+  const dedicated = {
+    radar: ['GitHub 热门榜', renderRadar],
+    suites: ['成套工具包', renderSuitesGallery],
+    resources: ['设计灵感站', renderResources],
+    analytics: ['分类与重复项', renderAnalytics]
+  };
 
-  // Top KPI strip only on explore & analytics
-  if (ui.view === 'explore' || ui.view === 'analytics') {
-    const verifiedN = full.filter(s => s.trustTier === 'verified' || s.trustTier === 'community').length;
-    const highStarN = full.filter(s => (getEffectiveStars(s) || 0) >= 100).length;
-    const myTotal = full.filter(s => s._private || isSaved(s.id)).length;
-    kpiHost.innerHTML = `<div class="kpi-strip anim-in">
-      <div class="kpi-card"><div class="kpi-label"><span class="live-dot"></span>总收录技能池</div><div class="kpi-val">${full.length.toLocaleString()}</div><div class="kpi-sub">已自动去重 ${RAW_DATA.stats.mergedDuplicates} 条镜像</div></div>
-      <div class="kpi-card"><div class="kpi-label">GitHub 高星标杆</div><div class="kpi-val">${highStarN}</div><div class="kpi-sub">关联仓库达到 100 个 Star</div></div>
-      <div class="kpi-card"><div class="kpi-label">核验与社区精选</div><div class="kpi-val">${verifiedN}</div><div class="kpi-sub">拿来即用，覆盖全场景</div></div>
-      <div class="kpi-card"><div class="kpi-label">我的个人 Skill 库</div><div class="kpi-val">${myTotal}</div><div class="kpi-sub">${userState.collections.length} 个自定义个人分组</div></div>
-    </div>`;
-  } else {
-    kpiHost.innerHTML = '';
-  }
-
-  // Dedicated non-filter views
-  if (ui.view === 'playbooks') {
-    document.getElementById('view-title').textContent = '按场景找 Skill';
-    document.getElementById('view-subtitle').textContent = '直接选择你当下要做的事——按真实制作工序拆出每一步最顺手的 Skill，并标注「首选」。';
-    headerControls.innerHTML = `<button class="btn btn-secondary btn-sm" data-view="explore">进入发现广场（${full.length}）→</button>`;
-    bannerHost.innerHTML = ''; filterRegion.style.display = 'none';
-    renderPlaybooks(full); updateBatchBar(); return;
-  }
-  if (ui.view === 'radar') {
-    document.getElementById('view-title').textContent = 'GitHub 热门榜';
-    document.getElementById('view-subtitle').textContent = '按仓库总星数或近 7 日新增星数查看热门 Skill。';
-    headerControls.innerHTML = ''; bannerHost.innerHTML = ''; filterRegion.style.display = 'none';
-    renderRadar(full); updateBatchBar(); return;
-  }
-  if (ui.view === 'suites') {
-    document.getElementById('view-title').textContent = `成套工具包`;
-    document.getElementById('view-subtitle').textContent = '将飞书、Vercel、gstack、DBS、AIPM、Figma 等同源插件按套件聚合，告别列表刷屏。';
-    headerControls.innerHTML = ''; bannerHost.innerHTML = ''; filterRegion.style.display = 'none';
-    renderSuitesGallery(full); updateBatchBar(); return;
-  }
-  if (ui.view === 'resources') {
-    document.getElementById('view-title').textContent = '设计灵感站';
-    document.getElementById('view-subtitle').textContent = '精选界面排版、微交互动效与视觉细节参考站点，做页面和产品时随时翻阅。';
-    headerControls.innerHTML = ''; bannerHost.innerHTML = ''; filterRegion.style.display = 'none';
-    renderResources(); updateBatchBar(); return;
-  }
-  if (ui.view === 'analytics') {
-    document.getElementById('view-title').textContent = '重复项整理与对比';
-    document.getElementById('view-subtitle').textContent = '查看全库分类分布、同功能重叠选型建议与镜像合并记录。';
-    headerControls.innerHTML = ''; bannerHost.innerHTML = ''; filterRegion.style.display = 'none';
-    renderAnalytics(full); updateBatchBar(); return;
+  if (dedicated[ui.view] && !suite) {
+    const [label, draw] = dedicated[ui.view];
+    title.textContent = label;
+    headerControls.innerHTML = '';
+    bannerHost.innerHTML = '';
+    filterRegion.style.display = 'none';
+    draw(full);
+    updateBatchBar();
+    return;
   }
 
-  // Filter-enabled views: explore, library, col:<id>
   filterRegion.style.display = 'block';
+  const isDiscovery = ui.view === 'explore';
   const isCollectionView = ui.view.startsWith('col:');
   const isLibraryView = ui.view === 'library';
-
+  const scoped = getScopedSkills(full);
   const layoutSwitcher = `
-    <div class="seg-group">
-      <button class="seg-btn ${ui.layout === 'grid' ? 'active' : ''}" data-layout="grid">${ICONS.grid} 卡片</button>
-      <button class="seg-btn ${ui.layout === 'list' ? 'active' : ''}" data-layout="list">${ICONS.list} 列表</button>
-    </div>
-  `;
+    <div class="seg-group" aria-label="显示方式">
+      <button class="seg-btn ${ui.layout === 'grid' ? 'active' : ''}" data-layout="grid" aria-pressed="${ui.layout === 'grid'}">${ICONS.grid} 卡片</button>
+      <button class="seg-btn ${ui.layout === 'list' ? 'active' : ''}" data-layout="list" aria-pressed="${ui.layout === 'list'}">${ICONS.list} 列表</button>
+    </div>`;
 
+  headerControls.innerHTML = layoutSwitcher;
+  bannerHost.innerHTML = '';
   if (isCollectionView) {
     const col = userState.collections.find(c => c.id === ui.view.slice(4));
-    const members = getScopedSkills(full);
-    const privCount = members.filter(m => m._private).length;
-    document.getElementById('view-title').innerHTML = `<span class="col-dot" style="width:12px;height:12px;background:${esc(col?.color || '#4338CA')}"></span> ${esc(col?.name || '个人分组')}`;
-    document.getElementById('view-subtitle').textContent = `共 ${members.length} 个 Skill（${members.length - privCount} 个收藏 · ${privCount} 个个人上传），仅展示当前合集内相关分类。`;
-    headerControls.innerHTML = layoutSwitcher;
-    bannerHost.innerHTML = col ? `<div class="context-banner collection-banner anim-in">
-      <div><strong>常用操作</strong> — 一键发给 AI 使用，或导出分享给别人。</div>
+    title.textContent = col?.name || '个人分组';
+    if (col) bannerHost.innerHTML = `<div class="context-banner collection-banner anim-in">
+      <strong>${scoped.length} 个 Skill</strong>
       <div class="banner-actions">
         <button class="btn btn-primary btn-xs" id="btn-col-copy-prompt" data-id="${esc(col.id)}">复制整套给 AI</button>
         <button class="btn btn-secondary btn-xs" id="btn-col-share" data-id="${esc(col.id)}">导出分享</button>
         <button class="btn btn-secondary btn-xs" id="btn-col-rename" data-id="${esc(col.id)}">重命名</button>
         <button class="btn btn-danger btn-xs" id="btn-col-delete" data-id="${esc(col.id)}">删除</button>
       </div>
-    </div>` : '';
+    </div>`;
   } else if (isLibraryView) {
+    title.textContent = '我的 Skill 库';
     const savedN = full.filter(s => isSaved(s.id)).length;
     const privN = userState.privateSkills.length;
-    document.getElementById('view-title').textContent = '我的 Skill 库';
-    document.getElementById('view-subtitle').textContent = '收藏的公开高星 Skill 与自己上传的私有 Skill 统一管理，输入名称、用途或链接，确认匹配后收录。';
     headerControls.innerHTML = `
       <div class="seg-group">
         <button class="seg-btn ${ui.libTab === 'all' ? 'active' : ''}" data-libtab="all">全部 (${full.filter(s => s._private || isSaved(s.id)).length})</button>
         <button class="seg-btn ${ui.libTab === 'saved' ? 'active' : ''}" data-libtab="saved">已收藏 (${savedN})</button>
         <button class="seg-btn ${ui.libTab === 'private' ? 'active' : ''}" data-libtab="private">我上传的 (${privN})</button>
       </div>
-      ${layoutSwitcher}
-    `;
+      ${layoutSwitcher}`;
     bannerHost.innerHTML = `<div class="quick-ingest-bar anim-in">
-      <svg class="ic" style="color:var(--primary);" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-      <input id="quick-ingest-input" placeholder="粘贴 GitHub 链接（如 github.com/owner/repo）或直接输入 Skill 名称或用途，回车查看匹配…">
+      <input id="quick-ingest-input" aria-label="收录 Skill" placeholder="GitHub 链接、名称或用途">
       <button class="btn btn-primary btn-sm" id="btn-quick-ingest-go">智能收录</button>
       <button class="btn btn-secondary btn-sm" id="btn-ingest-img">截图识别</button>
     </div>`;
-  } else {
-    document.getElementById('view-title').textContent = '发现广场';
-    document.getElementById('view-subtitle').textContent = `全部 ${full.length.toLocaleString()} 个 Skill 按真实用途归类，支持套件折叠、高星排序与一键收入个人库。`;
-    headerControls.innerHTML = layoutSwitcher;
-    bannerHost.innerHTML = '';
-  }
-
-  if (ui.suiteFocus && RAW_DATA.suites[ui.suiteFocus]) {
-    const su = RAW_DATA.suites[ui.suiteFocus];
+    const input = document.getElementById('quick-ingest-input');
+    input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); quickIngestInput(input.value); } };
+  } else if (suite) {
+    title.textContent = suite.name;
     bannerHost.innerHTML = `<div class="context-banner anim-in">
-      <div><strong>已展开套件：${esc(su.name)}</strong> — ${esc(su.description)}</div>
+      <span>${esc(suite.description)}</span>
       <div class="banner-actions">
-        <button class="btn btn-primary btn-xs" data-suite-to-col="${esc(su.id)}">整套加入分组</button>
-        <button class="btn btn-secondary btn-xs" id="btn-exit-suite">返回折叠视图</button>
+        <button class="btn btn-primary btn-xs" data-suite-to-col="${esc(suite.id)}">整套加入分组</button>
+        <button class="btn btn-secondary btn-xs" id="btn-exit-suite">返回工具包</button>
       </div>
     </div>`;
-  }
-
-  // Hide noisy toolbar controls inside small custom collections!
-  const filterToolbar = document.getElementById('filter-toolbar');
-  if (isCollectionView) {
-    filterToolbar.style.display = 'none';
   } else {
-    filterToolbar.style.display = 'flex';
-    document.getElementById('wrap-fold').style.display = isLibraryView ? 'none' : 'inline-flex';
-    document.getElementById('wrap-hide-local').style.display = isLibraryView ? 'none' : 'inline-flex';
+    title.textContent = '发现广场';
   }
 
-  // Filter pipeline
-  const scoped = getScopedSkills(full);
-  let filtered = scoped.filter(s => {
-    if (!isCollectionView && !isLibraryView && ui.hideLocal && (s.trustTier === 'local' || s.trustTier === 'candidate')) return false;
-    if (ui.trust && s.trustTier !== ui.trust) return false;
-    if (ui.eco && s.ecosystem !== ui.eco) return false;
-    if (ui.suiteFocus && s.suiteId !== ui.suiteFocus) return false;
-    return true;
-  });
-
-  if (ui.query) filtered = ScoutSearch.rank(filtered,ui.query);
-  const directions = ui.query ? ScoutSearch.directions(filtered,ui.query) : [];
-  if (!directions.some(d=>d.id === ui.searchDirection)) ui.searchDirection='';
-  const directionHost=document.getElementById('search-directions');
-  directionHost.hidden=directions.length < 2;
-  directionHost.innerHTML = directionHost.hidden ? '' :
-    '<div class="context-banner"><strong>选择更贴近的用途</strong><div class="col-pill-grid">' +
-    [{id:'',label:'全部方向'},...directions].map(d=>`<button class="cat-pill ${d.id===ui.searchDirection ? 'active' : ''}" data-direction="${esc(d.id)}" aria-pressed="${d.id===ui.searchDirection}">${esc(d.label)}${d.count ? `（${d.count}）` : ''}</button>`).join('')+'</div></div>';
-  if (ui.searchDirection) filtered=filtered.filter(row=>ScoutSearch.inDirection(row,ui.searchDirection));
-
-  const catCounts = {};
-  for (const s of filtered) catCounts[s.categoryV2] = (catCounts[s.categoryV2] || 0) + 1;
-  const nonZeroCats = RAW_DATA.categories.filter(c => (catCounts[c] || 0) > 0);
-  const catStripEl = document.getElementById('cat-strip');
-
-  // If inside a collection/library with <= 1 category, no need to clutter with redundant category pills!
-  if ((isCollectionView || isLibraryView) && nonZeroCats.length <= 1) {
-    catStripEl.innerHTML = '';
-    ui.category = '';
-  } else {
-    catStripEl.innerHTML =
-      `<button class="cat-pill ${!ui.category ? 'active' : ''}" data-cat="">全部 <span class="n">${filtered.length}</span></button>` +
-      nonZeroCats.map(c =>
-        `<button class="cat-pill ${ui.category === c ? 'active' : ''}" data-cat="${esc(c)}">${esc(c)} <span class="n">${catCounts[c]}</span></button>`
-      ).join('');
-  }
-
-  if (ui.category && !(catCounts[ui.category] > 0)) ui.category = '';
-  if (ui.category) filtered = filtered.filter(s => s.categoryV2 === ui.category);
-
-  // Subcategories (also only show > 0!)
+  const legacyToolbar = document.getElementById('filter-toolbar');
+  const sortSelect = document.getElementById('sort-select');
+  const discoveryHost = document.getElementById('discovery-filters');
+  const directionsHost = document.getElementById('search-directions');
+  const catStrip = document.getElementById('cat-strip');
   const subStrip = document.getElementById('subcat-strip');
-  if (ui.category && SUBCATEGORIES[ui.category]) {
-    const subCounts = {};
-    for (const s of filtered) subCounts[s.subcategoryV2] = (subCounts[s.subcategoryV2] || 0) + 1;
-    const nonZeroSubs = SUBCATEGORIES[ui.category].filter(sc => (subCounts[sc] || 0) > 0);
-    if (nonZeroSubs.length > 1) {
-      subStrip.innerHTML =
-        `<button class="sub-pill ${!ui.subcategory ? 'active' : ''}" data-sub="">全部工序 (${filtered.length})</button>` +
-        nonZeroSubs.map(sc =>
-          `<button class="sub-pill ${ui.subcategory === sc ? 'active' : ''}" data-sub="${esc(sc)}">${esc(sc)} (${subCounts[sc]})</button>`
-        ).join('');
-    } else {
-      subStrip.innerHTML = '';
-      ui.subcategory = '';
-    }
-  } else {
-    subStrip.innerHTML = '';
-    ui.subcategory = '';
-  }
-  if (ui.subcategory) filtered = filtered.filter(s => s.subcategoryV2 === ui.subcategory);
-  if (!ui.query || ui.sort !== 'recommend') filtered = sortSkills(filtered);
+  discoveryHost.hidden = !isDiscovery;
+  legacyToolbar.style.display = isDiscovery || isCollectionView ? 'none' : 'flex';
+  sortSelect.hidden = isDiscovery;
+  directionsHost.hidden = true;
+  catStrip.innerHTML = '';
+  subStrip.innerHTML = '';
 
-  const ecoSel = document.getElementById('filter-eco');
-  if (ecoSel.options.length <= 1) {
-    const ecos = [...new Set(full.map(s => s.ecosystem).filter(Boolean))].sort();
-    ecoSel.innerHTML = '<option value="">全部生态工具</option>' + ecos.map(e => `<option value="${esc(e)}">${esc(e)}</option>`).join('');
-  }
-  ecoSel.value = ui.eco;
-  document.getElementById('filter-trust').value = ui.trust;
-  document.getElementById('sort-select').value = ui.sort;
-  document.getElementById('toggle-fold').checked = ui.foldSuites;
-  document.getElementById('toggle-hide-local').checked = ui.hideLocal;
-  const batchBtn = document.getElementById('btn-batch-mode');
-  batchBtn.classList.toggle('active-toggle', ui.batchMode);
-  batchBtn.textContent = ui.batchMode ? '退出批量管理' : '批量管理';
-
-  // Suite folding
-  const shouldFold = ui.foldSuites && !ui.query && !ui.suiteFocus && !isCollectionView && !isLibraryView && !ui.batchMode;
-  const renderItems = [];
-  if (shouldFold) {
-    const buckets = new Map();
-    for (const s of filtered) {
-      if (s.suiteId && RAW_DATA.suites[s.suiteId]) {
-        if (!buckets.has(s.suiteId)) buckets.set(s.suiteId, []);
-        buckets.get(s.suiteId).push(s);
-      } else {
-        renderItems.push({ type: 'skill', data: s });
-      }
-    }
-    for (const [sid, members] of buckets) {
-      if (members.length >= 2) renderItems.unshift({ type: 'suite', suite: RAW_DATA.suites[sid], members });
-      else members.forEach(m => renderItems.push({ type: 'skill', data: m }));
-    }
+  let filtered;
+  if (isDiscovery) {
+    filtered = filterDiscovery(scoped);
   } else {
-    filtered.forEach(s => renderItems.push({ type: 'skill', data: s }));
+    filtered = scoped.filter(s => (!ui.trust || s.trustTier === ui.trust) && (!ui.eco || s.ecosystem === ui.eco));
+    if (ui.query) filtered = ScoutSearch.rank(filtered, ui.query);
+    const directions = ui.query ? ScoutSearch.directions(filtered, ui.query) : [];
+    if (!directions.some(d => d.id === ui.searchDirection)) ui.searchDirection = '';
+    if (directions.length > 1) {
+      directionsHost.hidden = false;
+      directionsHost.innerHTML = '<div class="context-banner"><strong>细分用途</strong><div class="col-pill-grid">' +
+        [{id:'',label:'全部方向'}, ...directions].map(d => `<button class="cat-pill ${d.id === ui.searchDirection ? 'active' : ''}" data-direction="${esc(d.id)}" aria-pressed="${d.id === ui.searchDirection}">${esc(d.label)}${d.count ? `（${d.count}）` : ''}</button>`).join('') + '</div></div>';
+    }
+    if (ui.searchDirection) filtered = filtered.filter(s => ScoutSearch.inDirection(s, ui.searchDirection));
+
+    const catCounts = new Map();
+    for (const skill of filtered) catCounts.set(skill.categoryV2, (catCounts.get(skill.categoryV2) || 0) + 1);
+    const categories = RAW_DATA.categories.filter(c => catCounts.has(c));
+    if (!catCounts.has(ui.category)) ui.category = '';
+    if (categories.length > 1) {
+      catStrip.innerHTML = `<button class="cat-pill ${!ui.category ? 'active' : ''}" data-cat="">全部 <span class="n">${filtered.length}</span></button>` +
+        categories.map(c => `<button class="cat-pill ${ui.category === c ? 'active' : ''}" data-cat="${esc(c)}">${esc(c)} <span class="n">${catCounts.get(c)}</span></button>`).join('');
+    }
+    if (ui.category) filtered = filtered.filter(s => s.categoryV2 === ui.category);
+
+    const subs = new Set(filtered.map(s => s.subcategoryV2));
+    if (!ui.category || !subs.has(ui.subcategory)) ui.subcategory = '';
+    if (ui.category && subs.size > 1) {
+      subStrip.innerHTML = `<button class="sub-pill ${!ui.subcategory ? 'active' : ''}" data-sub="">全部工序</button>` +
+        (SUBCATEGORIES[ui.category] || []).filter(sc => subs.has(sc))
+          .map(sc => `<button class="sub-pill ${ui.subcategory === sc ? 'active' : ''}" data-sub="${esc(sc)}">${esc(sc)}</button>`).join('');
+    }
+    if (ui.subcategory) filtered = filtered.filter(s => s.subcategoryV2 === ui.subcategory);
+    if (!ui.query || ui.sort !== 'recommend') filtered = sortSkills(filtered);
+
+    const ecoSelect = document.getElementById('filter-eco');
+    if (ecoSelect.options.length <= 1) {
+      const ecos = [...new Set(full.map(s => s.ecosystem).filter(Boolean))].sort();
+      ecoSelect.innerHTML = '<option value="">全部生态工具</option>' + ecos.map(e => `<option value="${esc(e)}">${esc(e)}</option>`).join('');
+    }
+    ecoSelect.value = ui.eco;
+    document.getElementById('filter-trust').value = ui.trust;
+    sortSelect.value = ui.sort;
+    const batchBtn = document.getElementById('btn-batch-mode');
+    batchBtn.classList.toggle('active-toggle', ui.batchMode);
+    batchBtn.textContent = ui.batchMode ? '退出批量管理' : '批量管理';
   }
 
   const host = document.getElementById('content-host');
-  if (!renderItems.length) {
+  if (!filtered.length) {
     host.innerHTML = `<div class="empty-state anim-in">
-      <h3>${isLibraryView ? '你的个人 Skill 库还是空的' : '当前筛选条件下没有匹配的 Skill'}</h3>
-      <p>${isLibraryView ? '在上方输入框粘贴任意 GitHub 链接或 Skill 名称，回车即可自动抓取并归类入库。' : '尝试清空关键词、重置筛选，或直接录入一个新的 Skill。'}</p>
-      <div style="display:flex;gap:8px;justify-content:center;">
-        ${!isLibraryView ? '<button class="btn btn-secondary" id="btn-empty-reset">清除筛选</button>' : '<button class="btn btn-secondary" data-view="radar">去高星榜逛逛</button>'}
-        <button class="btn btn-primary" id="btn-empty-ingest">快速收录 Skill</button>
-      </div>
+      <h3>${isLibraryView && !scoped.length ? '暂无 Skill' : '没有匹配的 Skill'}</h3>
+      <button class="btn btn-secondary" id="btn-empty-reset" ${isLibraryView && !scoped.length ? 'hidden' : ''}>清除筛选</button>
+      ${isLibraryView && !scoped.length ? '<button class="btn btn-secondary" data-view="explore">前往发现广场</button>' : ''}
     </div>`;
-    updateBatchBar(); return;
+    updateBatchBar();
+    return;
   }
 
-  const visibleItems = renderItems.slice(0, ui.pageLimit);
-  const remaining = renderItems.length - visibleItems.length;
+  const visible = filtered.slice(0, ui.pageLimit);
+  const remaining = filtered.length - visible.length;
+  const sourceLabel = ui.trust ? document.querySelector(`#filter-trust option[value="${CSS.escape(ui.trust)}"]`)?.textContent : '';
+  host.innerHTML = isDiscovery ? `<div class="discovery-results">
+    <p class="discovery-count" role="status">${[ui.category, sourceLabel, filtered.length.toLocaleString('zh-CN') + ' 个 Skill'].filter(Boolean).map(esc).join(' · ')}</p>
+    <div class="banner-actions">
+      ${ui.industry || ui.purpose || ui.category || ui.trust || ui.query ? '<button class="btn btn-ghost btn-xs" id="btn-discovery-reset">清除筛选</button>' : ''}
+      <button class="btn btn-ghost btn-xs" id="btn-discovery-batch" aria-pressed="${ui.batchMode}">${ui.batchMode ? '退出批量管理' : '批量管理'}</button>
+    </div>
+  </div>` : '';
 
   if (ui.layout === 'list') {
-    host.innerHTML = `<div class="list-view anim-in">${visibleItems.map(entry => {
-      if (entry.type === 'suite') {
-        const { suite, members } = entry;
-        return `<div class="list-row" data-open-suite="${esc(suite.id)}">
-          <div class="list-name"><span class="badge b-suite">套件 · ${members.length}</span><span class="slug">${esc(suite.name)}</span></div>
-          <div class="list-desc">${esc(suite.description)}</div>
-          <div class="list-badges"><span class="badge b-cat">${esc(suite.category)}</span></div>
-          <div class="list-ops"><button class="btn btn-primary btn-xs" data-open-suite="${esc(suite.id)}">展开</button></div>
-        </div>`;
-      }
-      const s = entry.data, saved = isSaved(s.id), selected = ui.selectedIds.has(s.id);
+    host.insertAdjacentHTML('beforeend', `<div class="list-view anim-in">${visible.map(s => {
+      const saved = isSaved(s.id), selected = ui.selectedIds.has(s.id);
       return `<div class="list-row ${selected ? 'selected-card' : ''}" data-row-id="${esc(s.id)}">
         <div class="list-name">
-          ${ui.batchMode ? `<input type="checkbox" class="batch-cb" data-batch-id="${esc(s.id)}" ${selected ? 'checked' : ''}>` : `<span class="trust-dot dot-${esc(s.trustTier)}" title="${esc(s.trustLabel)}"></span>`}
-          <span class="slug">${esc(s.name)}</span>
-          ${s.variantCount > 1 ? `<span class="badge b-dup">×${s.variantCount}</span>` : ''}
+          ${ui.batchMode ? `<input type="checkbox" class="batch-cb" data-batch-id="${esc(s.id)}" aria-label="选择 ${esc(s.name)}" ${selected ? 'checked' : ''}>` : ''}
+          <span class="slug">${esc(skillDisplayTitle(s))}</span>
         </div>
-        <div class="list-desc">${esc(s.summaryClean || '暂无简介')}</div>
-        <div class="list-badges">
-          <span class="badge b-cat">${esc(s.subcategoryV2)}</span>
-          ${renderGhStarPill(s)}
-        </div>
+        <div class="list-desc">${esc(skillDisplayPurpose(s))}</div>
+        <div class="list-badges">${renderSkillTags(s)}${isDiscovery ? '' : renderGhStarPill(s)}</div>
         <div class="list-ops">
-          <button class="star-btn ${saved ? 'saved' : ''}" data-save="${esc(s.id)}" title="${saved ? '移出个人库' : '收入个人库'}">${saved ? ICONS.starFill : ICONS.star}</button>
+          <button class="star-btn ${saved ? 'saved' : ''}" data-save="${esc(s.id)}" aria-label="${saved ? '取消收藏' : '收藏'}" aria-pressed="${saved}">${saved ? ICONS.starFill : ICONS.star}</button>
+          <button class="btn btn-ghost btn-xs" data-open-inspector="${esc(s.id)}">详情</button>
           <button class="btn btn-ghost btn-xs" data-copy-prompt="${esc(s.id)}">复制</button>
         </div>
       </div>`;
-    }).join('')}</div>`;
+    }).join('')}</div>`);
   } else {
-    host.innerHTML = `<div class="grid">${visibleItems.map((entry, idx) => {
-      const delay = Math.min(idx * 18, 260);
-      if (entry.type === 'suite') {
-        const { suite, members } = entry;
-        const pills = members.slice(0, 5).map(m => `<span class="suite-pill-item">${esc(m.name)}</span>`).join('');
-        const more = members.length > 5 ? `<span class="suite-pill-item">+${members.length - 5}</span>` : '';
-        return `<article class="card suite-card anim-in" style="animation-delay:${delay}ms">
-          <div class="card-top">
-            <span class="badge b-suite">生态套件 · ${members.length} 项</span>
-            <span class="badge b-cat">${esc(suite.category)}</span>
-          </div>
-          <div class="card-head"><h3 class="card-title" data-open-suite="${esc(suite.id)}">${esc(suite.name)}</h3></div>
-          <p class="card-desc">${esc(suite.description)}</p>
-          <div class="suite-pills">${pills}${more}</div>
-          <div class="card-actions">
-            <div class="card-actions-left">
-              <button class="btn btn-primary btn-xs" data-open-suite="${esc(suite.id)}">展开全部 ${members.length} 个 →</button>
-              <button class="btn btn-secondary btn-xs" data-suite-to-col="${esc(suite.id)}">整套加入分组</button>
-            </div>
-          </div>
-        </article>`;
-      }
-      const s = entry.data, saved = isSaved(s.id), selected = ui.selectedIds.has(s.id);
-      const cols = userState.collections.filter(c => c.items.some(x => x.id === s.id));
-      const og = s.overlapGroupId ? OVERLAP_MAP.get(s.overlapGroupId) : null;
-      const isRec = og && og.recommendedId === s.id;
-      return `<article class="card anim-in ${s._private ? 'private-card' : ''} ${selected ? 'selected-card' : ''}" style="animation-delay:${delay}ms">
-        <div class="card-top">
-          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-            ${ui.batchMode ? `<input type="checkbox" class="batch-cb" data-batch-id="${esc(s.id)}" ${selected ? 'checked' : ''} style="accent-color:var(--primary);width:15px;height:15px;cursor:pointer;">` : ''}
-            <span class="trust-indicator"><span class="trust-dot dot-${esc(s.trustTier)}"></span>${esc(s.trustLabel)}</span>
-            ${isRec ? '<span class="badge b-best">同类首选</span>' : ''}
-            ${s.variantCount > 1 ? `<span class="badge b-dup">${s.variantCount} 版本</span>` : ''}
-          </div>
-          ${renderGhStarPill(s)}
-        </div>
+    host.insertAdjacentHTML('beforeend', `<div class="grid">${visible.map((s, idx) => {
+      const saved = isSaved(s.id), selected = ui.selectedIds.has(s.id);
+      const source = safeWebUrl(s.sourceUrl);
+      const purpose = skillDisplayPurpose(s);
+      return `<article class="card anim-in ${s._private ? 'private-card' : ''} ${selected ? 'selected-card' : ''}" style="animation-delay:${Math.min(idx * 18, 260)}ms">
+        ${ui.batchMode || !isDiscovery ? `<div class="card-top">
+          ${ui.batchMode ? `<input type="checkbox" class="batch-cb" data-batch-id="${esc(s.id)}" aria-label="选择 ${esc(s.name)}" ${selected ? 'checked' : ''}>` : '<span></span>'}
+          ${isDiscovery ? '' : renderGhStarPill(s)}
+        </div>` : ''}
         <div class="card-head">
-          <div style="min-width:0;">
-            <h3 class="card-title" data-open-inspector="${esc(s.id)}">${esc(s.titleZh || s.name)}</h3>
-            <div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(s.name)}</div>
-          </div>
-          <button class="star-btn ${saved ? 'saved' : ''}" data-save="${esc(s.id)}" title="${saved ? '移出个人库' : '收入个人库'}">${saved ? ICONS.starFill : ICONS.star}</button>
+          <h3 class="card-title" data-open-inspector="${esc(s.id)}">${esc(skillDisplayTitle(s))}</h3>
+          <button class="star-btn ${saved ? 'saved' : ''}" data-save="${esc(s.id)}" aria-label="${saved ? '取消收藏' : '收藏'}" aria-pressed="${saved}">${saved ? ICONS.starFill : ICONS.star}</button>
         </div>
-        <p class="card-desc">${esc(s.summaryClean || '暂无简介')}</p>
-        <div style="font-size:11.5px;color:var(--primary);background:var(--primary-soft);padding:6px 9px;border-radius:8px;line-height:1.45;position:relative;z-index:1;">${esc(s.usageTip || '')}</div>
-        <div class="card-meta">
-          <span>${esc(s.subcategoryV2)}${s._manual ? ' · 手动' : ''}</span>
-          <span>${cols.length ? cols.map(c => `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${esc(c.color)};margin-right:3px;" title="${esc(c.name)}"></span>`).join('') + `${cols.length} 分组` : esc(s.ecosystem)}</span>
-        </div>
+        ${purpose ? `<p class="card-desc">${esc(purpose)}</p>` : ''}
+        ${renderSkillTags(s)}
         <div class="card-actions">
           <div class="card-actions-left">
             <button class="btn btn-secondary btn-xs" data-open-inspector="${esc(s.id)}">查看详情</button>
             <button class="btn btn-ghost btn-xs" data-copy-prompt="${esc(s.id)}">复制给 AI</button>
           </div>
-          ${safeWebUrl(s.sourceUrl) ? `<a class="btn btn-ghost btn-xs" href="${esc(s.sourceUrl)}" target="_blank" rel="noopener">GitHub ↗</a>` : ''}
+          ${source ? `<a class="btn btn-ghost btn-xs" href="${esc(source)}" target="_blank" rel="noopener">${githubEntry(source) ? 'GitHub' : '来源'} ↗</a>` : ''}
         </div>
       </article>`;
-    }).join('')}</div>`;
+    }).join('')}</div>`);
   }
 
   if (remaining > 0) {
     host.insertAdjacentHTML('beforeend', `<div class="load-more-wrap"><button class="btn btn-secondary" id="btn-load-more">加载更多（剩余 ${remaining} 项）</button></div>`);
-  }
-
-  // Wire quick-ingest Enter key if present
-  const qInput = document.getElementById('quick-ingest-input');
-  if (qInput) {
-    qInput.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); quickIngestInput(qInput.value); } };
   }
   updateBatchBar();
 }
@@ -3032,14 +2787,12 @@ function openInspector(id) {
   const og = s.overlapGroupId ? OVERLAP_MAP.get(s.overlapGroupId) : null;
   const overlapHtml = og ? `
     <div class="drawer-section">
-      <div class="drawer-section-title">同功能替代对比（${esc(og.title)}）</div>
+      <div class="drawer-section-title">功能相近的 Skill</div>
       <div class="compare-box">
-        <div style="color:var(--text);line-height:1.5;">${esc(og.reason)}</div>
         <div class="badges">
-          ${og.memberIds.map(mid => {
+          ${og.memberIds.filter(mid => mid !== s.id).map(mid => {
             const m = byId.get(mid); if (!m) return '';
-            const isCur = mid === s.id, isRec = mid === og.recommendedId;
-            return `<button class="badge ${isCur ? 'b-private' : (isRec ? 'b-best' : 'b-cat')}" style="border:0;cursor:pointer;" data-open-inspector="${esc(mid)}">${esc(m.name)}${isRec ? ' · 首选' : ''}</button>`;
+            return `<button class="badge b-cat" style="border:0;cursor:pointer;" data-open-inspector="${esc(mid)}">${esc(m.name)}</button>`;
           }).join('')}
         </div>
       </div>
@@ -3050,68 +2803,55 @@ function openInspector(id) {
     <div class="drawer-section">
       <div class="drawer-section-title">已聚合的同名 / 镜像版本（共 ${s.variantCount} 个）</div>
       <div class="variant-item">
-        <div><strong>当前主版本：</strong><code>${esc(s.name)}</code> · ${esc(s.trustLabel)}</div>
+        <div><strong>当前主版本：</strong><code>${esc(s.name)}</code></div>
         ${safeWebUrl(s.sourceUrl) ? `<a href="${esc(s.sourceUrl)}" target="_blank" rel="noopener">原文 ↗</a>` : ''}
       </div>
       ${s.variants.map(v => `<div class="variant-item">
-        <div><code>${esc(v.name)}</code> · ${esc(v.trustLabel)}</div>
+        <div><code>${esc(v.name)}</code></div>
         ${safeWebUrl(v.sourceUrl) ? `<a href="${esc(v.sourceUrl)}" target="_blank" rel="noopener">查看 ↗</a>` : '<span style="color:var(--text-muted);font-size:11.5px;">本机记录</span>'}
       </div>`).join('')}
     </div>
   ` : '';
 
+  const title = skillDisplayTitle(s);
+  const purpose = skillDisplayPurpose(s);
   drawer.innerHTML = `
     <div class="drawer-head">
       <div>
         <div class="badges" style="margin-bottom:7px;">
-          <span class="trust-indicator"><span class="trust-dot dot-${esc(s.trustTier)}"></span>${esc(s.trustLabel)}</span>
-          <span class="badge b-cat">${esc(s.ecosystem)}</span>
           ${renderGhStarPill(s)}
+          ${s._private && s.ingestStatus === 'draft' ? '<span class="badge b-cat">草稿</span>' : ''}
         </div>
-        <h3>${esc(s.titleZh || s.name)}</h3><div style="font-family:var(--mono);font-size:12px;color:var(--text-muted);margin-top:3px;">${esc(s.name)}</div>
+        <h3>${esc(title)}</h3>${title !== s.name ? `<div style="font-family:var(--mono);font-size:12px;color:var(--text-muted);margin-top:3px;">${esc(s.name)}</div>` : ''}
       </div>
       <button class="icon-btn" id="btn-close-drawer" aria-label="关闭">✕</button>
     </div>
     <div class="drawer-body">
       <div class="drawer-section">
-        <p style="margin:0;font-size:14px;line-height:1.68;color:var(--text);">${esc(s.summaryClean || '暂无简介')}</p>
-        <div style="padding:10px 12px;border-radius:10px;background:var(--primary-soft);border:1px solid var(--primary-border);font-size:12.5px;color:var(--text);line-height:1.55;">
-          <strong style="color:var(--primary);display:block;margin-bottom:3px;">一句话怎么用（直接发给 AI）</strong>
-          ${esc(s.usageTip || '')}
-        </div>
+        ${purpose ? `<p style="margin:0;font-size:14px;line-height:1.68;color:var(--text);">${esc(purpose)}</p>` : ''}
+        ${renderSkillTags(s)}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
-          <button class="btn btn-primary btn-sm" data-copy-prompt="${esc(s.id)}">复制给 AI 调用</button>
+          <button class="btn btn-primary btn-sm" data-copy-prompt="${esc(s.id)}">复制给 AI</button>
           <button class="btn btn-secondary btn-sm" id="btn-drawer-star">${saved ? '★ 已在个人库' : '☆ 收入个人库'}</button>
-          ${safeWebUrl(s.sourceUrl) ? `<a class="btn btn-secondary btn-sm" href="${esc(s.sourceUrl)}" target="_blank" rel="noopener">打开 GitHub ↗</a>` : ''}
+          ${safeWebUrl(s.sourceUrl) ? `<a class="btn btn-secondary btn-sm" href="${esc(s.sourceUrl)}" target="_blank" rel="noopener">${githubEntry(s.sourceUrl) ? 'GitHub' : '来源'} ↗</a>` : ''}
           ${s._private && s.ingestStatus === 'draft' ? '<button class="btn btn-secondary btn-sm" id="btn-drawer-verify-draft">补充 GitHub 链接并核对</button>' : ''}
         </div>
       </div>
 
       ${renderSkillNotes(s)}
-      ${s.verifiedAt || s.starHistory || s.delta24h || s.growth7d > 0 ? `<div class="drawer-section">
-        <div class="drawer-section-title">GitHub 仓库观察</div>
-        ${renderRadarEvidence(s)}
-        ${s.delta24h ? `<p class="radar-evidence">${esc(deltaLabel(s))}</p>` : ''}
-        ${s.growth7d > 0 ? `<p class="radar-evidence">约 7 天净增 +${s.growth7d} · ${esc(s.growth7dWindow)}</p>` : ''}
-        ${renderDailyStars(s.starHistory,true)}
-      </div>` : ''}
+      ${renderDailyStars(s.starHistory, true)}
       ${overlapHtml}
 
-      ${(s.scenarios && s.scenarios.length) ? `<div class="drawer-section">
-        <div class="drawer-section-title">适用实战场景</div>
-        <div style="display:flex;flex-wrap:wrap;gap:6px;">${s.scenarios.map(scId => `<button class="scenario-chip" data-jump-playbook="${esc(scId)}">${esc(SCENARIO_LABEL[scId] || scId)}</button>`).join('')}</div>
-      </div>` : ''}
-
       <div class="drawer-section">
-        <div class="drawer-section-title">加入我的个人分组（点击即时切换）</div>
+        <div class="drawer-section-title">个人分组</div>
         <div class="col-pill-grid">${colPills || '<span style="font-size:12.5px;color:var(--text-muted);">暂无合集</span>'}</div>
       </div>
 
       ${variantsHtml}
 
       <div class="drawer-section">
-        <div class="drawer-section-title">个人使用笔记（自动保存）</div>
-        <div class="field"><textarea id="drawer-note" placeholder="记下怎么触发、参数要点、踩坑经验或搭配组合…">${esc(s._note)}</textarea></div>
+        <div class="drawer-section-title">个人笔记</div>
+        <div class="field"><textarea id="drawer-note" aria-label="个人笔记" placeholder="添加笔记">${esc(s._note)}</textarea></div>
       </div>
 
       <div class="drawer-section">
@@ -3127,7 +2867,7 @@ function openInspector(id) {
       </div>
     </div>
     <div class="drawer-foot">
-      ${s._private ? `<button class="btn btn-danger btn-sm" id="btn-drawer-del-priv">删除此上传</button>` : '<span style="font-size:12px;color:var(--text-muted);">按 ESC 关闭</span>'}
+      ${s._private ? '<button class="btn btn-danger btn-sm" id="btn-drawer-del-priv">删除此上传</button>' : ''}
       <button class="btn btn-secondary btn-sm" id="btn-close-drawer-foot">完成</button>
     </div>
   `;
@@ -3533,17 +3273,35 @@ function showAddToCollectionModal(skillIds, label) {
 const cmdModal = document.getElementById('cmd-modal'), cmdInput = document.getElementById('cmd-input'), cmdResults = document.getElementById('cmd-results');
 let cmdItems = [], cmdIdx = 0;
 function openCmdPalette() { cmdInput.value = ''; renderCmdResults(''); cmdModal.showModal(); cmdInput.focus(); }
+function openDiscovery(purpose = '', category = '', trust = '') {
+  resetFilters();
+  ui.view = 'explore';
+  ui.suiteFocus = '';
+  ui.purpose = purpose;
+  ui.category = category;
+  ui.trust = trust;
+  render();
+}
+function openSuite(id) {
+  resetFilters();
+  ui.view = 'suites';
+  ui.suiteFocus = id;
+  ui.pageLimit = 120;
+  render();
+}
 function renderCmdResults(q) {
   const full = allSkills(), query = q.trim().toLowerCase(), items = [];
-  if (!query) {
-    PLAYBOOKS.forEach(p => items.push({ label: p.title, sub: '实战工序指南', fn: () => { ui.view = 'playbooks'; ui.activePlaybook = p.id; render(); } }));
-    items.push({ label: '刷新 GitHub 共享榜单', sub: '高星雷达', fn: () => { ui.view = 'radar'; render(); fetchLiveGithubRadar(); } });
-    items.push({ label: '快速收录 / 上传新 Skill', sub: '我的 Skill 库', fn: () => showIngestModal() });
-  } else {
-    PLAYBOOKS.forEach(p => { if ((p.title + p.subtitle).toLowerCase().includes(query)) items.push({ label: p.title, sub: '场景指南', fn: () => { ui.view = 'playbooks'; ui.activePlaybook = p.id; render(); } }); });
-    Object.values(RAW_DATA.suites).forEach(su => { if ((su.name + su.id + su.description).toLowerCase().includes(query)) items.push({ label: su.name, sub: '生态套件', fn: () => { ui.view = 'explore'; ui.suiteFocus = su.id; render(); } }); });
+  if (query) {
+    DISCOVERY_PURPOSES.filter(p => [p.label, ...p.steps.map(step => step.label)].join(' ').toLowerCase().includes(query))
+      .forEach(p => items.push({ label: p.label, sub: '发现广场', fn: () => openDiscovery(p.id) }));
+    Object.values(RAW_DATA.suites).filter(suite => (suite.name + suite.id + suite.description).toLowerCase().includes(query))
+      .forEach(suite => items.push({ label: suite.name, sub: '成套工具包', fn: () => openSuite(suite.id) }));
     ScoutSearch.rank(full,query)
-      .slice(0, 14).forEach(s => items.push({ label: s.name, sub: `${s.categoryV2} · ${s.subcategoryV2}`, fn: () => openInspector(s.id) }));
+      .slice(0, 14).forEach(s => items.push({ label: skillDisplayTitle(s), sub: skillPurposeTags(s).join(' · '), fn: () => openInspector(s.id) }));
+  } else {
+    items.push({ label: '发现广场', sub: '按行业和用途筛选', fn: () => openDiscovery() });
+    items.push({ label: '刷新榜单', sub: 'GitHub 热门榜', fn: () => { ui.view = 'radar'; render(); fetchLiveGithubRadar(); } });
+    items.push({ label: '收录 Skill', sub: '我的 Skill 库', fn: () => showIngestModal() });
   }
   cmdItems = items; cmdIdx = 0;
   cmdResults.innerHTML = items.length ? items.map((it, i) => `<div class="cmd-item ${i === 0 ? 'active' : ''}" data-cmd-idx="${i}"><span>${esc(it.label)}</span><small>${esc(it.sub)}</small></div>`).join('')
@@ -3578,15 +3336,20 @@ async function copySkillPrompt(id) {
   const text = skill.usageTip?.trim() || `用 ${skill.name} 帮我处理以下任务。我会提供输入和需要的输出。`;
   try {
     await navigator.clipboard.writeText(text);
-    toast('已复制卡片上的示范指令');
+    toast('已复制');
   } catch {
-    toast('浏览器未授权复制。你可以在详情中选中文字复制。');
+    window.prompt('手动复制以下内容', text);
   }
 }
 
 // Global Click Delegation
 document.addEventListener('click', e => {
   const t = e.target;
+  if (t.id === 'btn-sidebar-toggle') {
+    const expanded = t.closest('.sidebar').classList.toggle('sidebar-expanded');
+    t.setAttribute('aria-expanded', expanded);
+    return;
+  }
   if (t.id === 'btn-theme' || t.closest('#btn-theme')) { toggleTheme(); return; }
   if (t.id === 'btn-open-cmd' || t.closest('#btn-open-cmd')) { openCmdPalette(); return; }
   if (t.id === 'btn-ingest-img') { showIngestModal('image'); return; }
@@ -3595,24 +3358,17 @@ document.addEventListener('click', e => {
   if (t.id === 'btn-trigger-radar' || t.closest('#btn-trigger-radar')) { fetchLiveGithubRadar(); return; }
   if (t.id === 'btn-load-more') { ui.pageLimit += 60; render(); return; }
 
-  const pbTab = t.closest('[data-playbook]'); if (pbTab) { ui.activePlaybook = pbTab.dataset.playbook; render(); return; }
-  const jumpPb = t.closest('[data-jump-playbook]'); if (jumpPb) { closeInspector(); ui.view = 'playbooks'; ui.activePlaybook = jumpPb.dataset.jumpPlaybook; render(); return; }
-  const radarTab = t.closest('[data-radartab]'); if (radarTab) { ui.radarTab = radarTab.dataset.radartab; render(); return; }
+  const radarTab = t.closest('[data-radartab]'); if (radarTab) { ui.radarTab = radarTab.dataset.radartab; render(); document.querySelector('[data-radartab][aria-pressed="true"]')?.focus({preventScroll:true}); return; }
   const libTab = t.closest('[data-libtab]'); if (libTab) { ui.libTab = libTab.dataset.libtab; ui.category = ''; ui.subcategory = ''; render(); return; }
 
-  if (t.id === 'btn-playbook-save-col') {
-    const pb = PLAYBOOKS.find(p => p.id === t.dataset.pbId); if (!pb) return;
-    const ids = [...new Set(pb.steps.flatMap(st => st.skillIds))];
-    const colId = 'col_' + Date.now();
-    userState.collections.push({ id: colId, name: pb.title.replace('我要做', '').trim() + '栈', color: pb.color || COL_COLORS[0], items: ids.map(id => ({ kind: 'catalog', id })) });
-    saveUserState(); ui.view = 'col:' + colId; render();
-    toast(`已存为合集（共 ${ids.length} 项）`); return;
-  }
-  if (t.id === 'btn-playbook-copy-prompt') {
-    const pb = PLAYBOOKS.find(p => p.id === t.dataset.pbId); if (!pb) return;
-    const byId = new Map(allSkills().map(s => [s.id, s]));
-    const body = pb.steps.map(st => `${st.name}（${st.tip}）\n` + st.skillIds.map(id => { const s = byId.get(id); return s ? `  - ${s.name}：${s.summaryClean}` : ''; }).filter(Boolean).join('\n')).join('\n\n');
-    copyGroupText(`我正在执行「${pb.title}」，请按以下分阶段 Skill 流水线协助我推进：\n\n${body}`,'已复制整套场景流水线 Prompt');
+  const discoveryChoice = t.closest('#discovery-filters button');
+  if (discoveryChoice) {
+    const key = Object.keys(discoveryChoice.dataset)[0];
+    ui[key] = discoveryChoice.dataset[key];
+    if (key === 'purpose') ui.step = '';
+    ui.pageLimit = 60;
+    render();
+    document.querySelector(`#discovery-filters [data-${key}][aria-pressed="true"]`)?.focus({preventScroll:true});
     return;
   }
 
@@ -3624,16 +3380,28 @@ document.addEventListener('click', e => {
   }
   const viewBtn = t.closest('[data-view]');
   if (viewBtn) {
+    const sidebar = viewBtn.closest('.sidebar');
+    if (sidebar?.classList.contains('sidebar-expanded')) {
+      sidebar.classList.remove('sidebar-expanded');
+      document.getElementById('btn-sidebar-toggle').setAttribute('aria-expanded', 'false');
+    }
+    resetFilters();
     ui.view = viewBtn.dataset.view;
-    ui.suiteFocus = ''; ui.category = ''; ui.subcategory = ''; ui.pageLimit = 60;
+    ui.suiteFocus = '';
     render(); return;
   }
   const layoutBtn = t.closest('[data-layout]'); if (layoutBtn) { ui.layout = layoutBtn.dataset.layout; render(); return; }
   const catBtn = t.closest('[data-cat]'); if (catBtn) { ui.category = catBtn.dataset.cat; ui.subcategory = ''; ui.suiteFocus = ''; ui.pageLimit = 60; render(); return; }
   const subBtn = t.closest('[data-sub]'); if (subBtn) { ui.subcategory = subBtn.dataset.sub; ui.pageLimit = 60; render(); return; }
-  const jumpCat = t.closest('[data-jump-cat]'); if (jumpCat) { ui.view = 'explore'; ui.category = jumpCat.dataset.jumpCat; ui.subcategory = ''; ui.pageLimit = 60; render(); return; }
-  const jumpTrust = t.closest('[data-jump-trust]'); if (jumpTrust) { ui.view = 'explore'; ui.trust = jumpTrust.dataset.jumpTrust; ui.hideLocal = false; ui.pageLimit = 60; render(); return; }
-  const openSuite = t.closest('[data-open-suite]'); if (openSuite) { ui.view = 'explore'; ui.suiteFocus = openSuite.dataset.openSuite; ui.pageLimit = 120; render(); return; }
+  const jumpCat = t.closest('[data-jump-cat]'); if (jumpCat) { openDiscovery('', jumpCat.dataset.jumpCat); return; }
+  const jumpTrust = t.closest('[data-jump-trust]');
+  if (jumpTrust) {
+    const trust = jumpTrust.dataset.jumpTrust;
+    if (trust === 'private') { resetFilters(); ui.view = 'library'; ui.libTab = 'private'; render(); }
+    else openDiscovery('', '', trust);
+    return;
+  }
+  const suite = t.closest('[data-open-suite]'); if (suite) { openSuite(suite.dataset.openSuite); return; }
   const suiteToCol = t.closest('[data-suite-to-col]');
   if (suiteToCol) {
     const sid = suiteToCol.dataset.suiteToCol;
@@ -3641,13 +3409,14 @@ document.addEventListener('click', e => {
     showAddToCollectionModal(ids, `套件「${RAW_DATA.suites[sid]?.name}」（${ids.length} 项）`); return;
   }
   if (t.id === 'btn-exit-suite') { ui.suiteFocus = ''; render(); return; }
-  if (t.id === 'btn-reset' || t.id === 'btn-empty-reset') {
-    ui.category = ''; ui.subcategory = ''; ui.suiteFocus = ''; ui.query = ''; ui.trust = ''; ui.eco = ''; ui.hideLocal = false; ui.pageLimit = 60;
-    document.getElementById('search-input').value = '';
-    document.getElementById('search-clear').classList.remove('show');
-    render(); return;
+  if (t.id === 'btn-reset' || t.id === 'btn-empty-reset' || t.id === 'btn-discovery-reset') {
+    resetFilters(); render(); searchInput.focus({preventScroll:true}); return;
   }
-  if (t.id === 'btn-batch-mode') { ui.batchMode = !ui.batchMode; if (!ui.batchMode) ui.selectedIds.clear(); render(); return; }
+  if (t.id === 'btn-batch-mode' || t.id === 'btn-discovery-batch') {
+    ui.batchMode = !ui.batchMode;
+    if (!ui.batchMode) ui.selectedIds.clear();
+    render(); document.getElementById(t.id)?.focus({preventScroll:true}); return;
+  }
   const batchCb = t.closest('[data-batch-id]');
   if (batchCb) { const id = batchCb.dataset.batchId; if (ui.selectedIds.has(id)) ui.selectedIds.delete(id); else ui.selectedIds.add(id); render(); return; }
   if (t.id === 'batch-clear') { ui.batchMode = false; ui.selectedIds.clear(); render(); return; }
@@ -3707,11 +3476,14 @@ document.addEventListener('click', e => {
 });
 
 const searchInput = document.getElementById('search-input'), searchClear = document.getElementById('search-clear');
+function resetFilters() {
+  Object.assign(ui, { industry:'', purpose:'', step:'', category:'', subcategory:'', query:'', searchDirection:'', trust:'', eco:'', pageLimit:60 });
+  searchInput.value = '';
+  searchClear.classList.remove('show');
+}
 searchInput.addEventListener('input', () => { ui.searchDirection=''; ui.query = searchInput.value.trim(); ui.pageLimit = 60; searchClear.classList.toggle('show', Boolean(ui.query)); render(); });
 searchClear.addEventListener('click', () => { searchInput.value = ''; ui.searchDirection=''; ui.query = ''; ui.pageLimit = 60; searchClear.classList.remove('show'); render(); });
 document.getElementById('sort-select').addEventListener('change', e => { ui.sort = e.target.value; render(); });
-document.getElementById('toggle-fold').addEventListener('change', e => { ui.foldSuites = e.target.checked; render(); });
-document.getElementById('toggle-hide-local').addEventListener('change', e => { ui.hideLocal = e.target.checked; ui.pageLimit = 60; render(); });
 document.getElementById('filter-trust').addEventListener('change', e => { ui.trust = e.target.value; ui.pageLimit = 60; render(); });
 document.getElementById('filter-eco').addEventListener('change', e => { ui.eco = e.target.value; ui.pageLimit = 60; render(); });
 document.getElementById('input-import').addEventListener('change', async event => {
