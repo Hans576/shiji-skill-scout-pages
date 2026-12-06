@@ -2157,8 +2157,10 @@ function renderDailyStars(history, expanded = false) {
 
 function radarStatusMarkup(data, localLast) {
   const sampledAt = usableSample(data?.sampledAt || localLast);
-  return data?.status === 'stale' || (sampledAt && Date.now() - sampledAt >= RADAR_STALE_MS)
-    ? '<strong class="radar-stale">采集延迟 · 显示最近结果</strong>' : '';
+  if (data?.status === 'stale' || (sampledAt && Date.now() - sampledAt >= RADAR_STALE_MS)) {
+    return '<strong class="radar-stale">采集延迟 · 显示最近结果</strong>';
+  }
+  return data?.status === 'partial' ? '<strong class="radar-stale">部分来源待核对</strong>' : '';
 }
 
 function updateRadarClock() {
@@ -2552,6 +2554,17 @@ function filterDiscovery(skills) {
     Number(taggedIds.has(b.id)) - Number(taggedIds.has(a.id)) || a.name.localeCompare(b.name));
 }
 
+function filterSearchDirection(skills, host) {
+  const directions = ui.query ? ScoutSearch.directions(skills, ui.query) : [];
+  if (!directions.some(direction => direction.id === ui.searchDirection)) ui.searchDirection = '';
+  host.hidden = directions.length < 2;
+  host.innerHTML = host.hidden ? '' : '<div class="context-banner"><strong>你想做哪一种？</strong><div class="col-pill-grid">' +
+    [{id:'',label:'全部方向'}, ...directions].map(direction =>
+      `<button class="cat-pill ${direction.id === ui.searchDirection ? 'active' : ''}" data-direction="${esc(direction.id)}" aria-pressed="${direction.id === ui.searchDirection}">${esc(direction.label)}${direction.count ? `（${direction.count}）` : ''}</button>`).join('') +
+    '</div></div>';
+  return ui.searchDirection ? skills.filter(skill => ScoutSearch.inDirection(skill, ui.searchDirection)) : skills;
+}
+
 function render(skipStarRefresh = false) {
   if (!skipStarRefresh) scheduleStars();
   const full = allSkills();
@@ -2653,7 +2666,7 @@ function render(skipStarRefresh = false) {
   let showingFeatured = false;
   let filtered;
   if (isDiscovery) {
-    filtered = filterDiscovery(scoped);
+    filtered = filterSearchDirection(filterDiscovery(scoped), directionsHost);
     if (!hasDiscoveryFilters && !ui.discoveryAll) {
       const featured = featuredDiscoverySkills(filtered);
       if (featured.length) {
@@ -2662,16 +2675,9 @@ function render(skipStarRefresh = false) {
       }
     }
   } else {
-    filtered = scoped.filter(s => (!ui.trust || s.trustTier === ui.trust) && (!ui.eco || s.ecosystem === ui.eco));
+    filtered = isCollectionView ? scoped : scoped.filter(s => (!ui.trust || s.trustTier === ui.trust) && (!ui.eco || s.ecosystem === ui.eco));
     if (ui.query) filtered = ScoutSearch.rank(filtered, ui.query);
-    const directions = ui.query ? ScoutSearch.directions(filtered, ui.query) : [];
-    if (!directions.some(d => d.id === ui.searchDirection)) ui.searchDirection = '';
-    if (directions.length > 1) {
-      directionsHost.hidden = false;
-      directionsHost.innerHTML = '<div class="context-banner"><strong>细分用途</strong><div class="col-pill-grid">' +
-        [{id:'',label:'全部方向'}, ...directions].map(d => `<button class="cat-pill ${d.id === ui.searchDirection ? 'active' : ''}" data-direction="${esc(d.id)}" aria-pressed="${d.id === ui.searchDirection}">${esc(d.label)}${d.count ? `（${d.count}）` : ''}</button>`).join('') + '</div></div>';
-    }
-    if (ui.searchDirection) filtered = filtered.filter(s => ScoutSearch.inDirection(s, ui.searchDirection));
+    filtered = filterSearchDirection(filtered, directionsHost);
 
     const catCounts = new Map();
     for (const skill of filtered) catCounts.set(skill.categoryV2, (catCounts.get(skill.categoryV2) || 0) + 1);
@@ -3461,7 +3467,7 @@ document.addEventListener('click', e => {
     if (name && name.trim()) {
       const id = 'col_' + Date.now();
       userState.collections.push({ id, name: name.trim(), color: COL_COLORS[userState.collections.length % COL_COLORS.length], items: [] });
-      saveUserState(); ui.view = 'col:' + id; render(); toast('已新建个人分组');
+      saveUserState(); resetFilters(); ui.view = 'col:' + id; render(); toast('已新建个人分组');
     }
     return;
   }
@@ -3505,7 +3511,17 @@ function resetFilters() {
   searchInput.value = '';
   searchClear.classList.remove('show');
 }
-searchInput.addEventListener('input', () => { ui.searchDirection=''; ui.query = searchInput.value.trim(); ui.pageLimit = 60; searchClear.classList.toggle('show', Boolean(ui.query)); render(); });
+function applySearchInput() {
+  const query = searchInput.value.trim();
+  if (ui.query === query) return;
+  ui.query = query;
+  ui.searchDirection = '';
+  ui.pageLimit = 60;
+  searchClear.classList.toggle('show', Boolean(query));
+  render();
+}
+searchInput.addEventListener('input', event => { if (!event.isComposing) applySearchInput(); });
+searchInput.addEventListener('compositionend', applySearchInput);
 searchClear.addEventListener('click', () => { searchInput.value = ''; ui.searchDirection=''; ui.query = ''; ui.pageLimit = 60; searchClear.classList.remove('show'); render(); });
 document.getElementById('sort-select').addEventListener('change', e => { ui.sort = e.target.value; render(); });
 document.getElementById('filter-trust').addEventListener('change', e => { ui.trust = e.target.value; ui.pageLimit = 60; render(); });
@@ -3524,8 +3540,10 @@ document.getElementById('input-import').addEventListener('change', async event =
       const over = data.publicSkills.length - ids.length;
       const name = data.collection.trim() || '分享分组';
       userState.collections.push({id,name,color:COL_COLORS[userState.collections.length % COL_COLORS.length],items:ids.map(id=>({id,kind:'catalog'}))});
-      saveUserState(); ui.view='col:'+id; ui.category=''; ui.subcategory=''; ui.query='';
-      document.getElementById('search-input').value=''; render();
+      saveUserState();
+      resetFilters();
+      ui.view = 'col:' + id;
+      render();
       toast(over ? `已导入 ${ids.length} 项，${over} 项在当前库未找到` : `已新建「${name}」分组`);
       return;
     }
@@ -3536,9 +3554,10 @@ document.getElementById('input-import').addEventListener('change', async event =
     try { localStorage.setItem(STORAGE_KEY,serialized); }
     catch { toast('恢复失败，浏览器无法保存数据'); return; }
     userState=next; persistedState=serialized; protectSavedState=false; storageWarning='';
-    ui.view='library'; ui.category=''; ui.subcategory=''; ui.query='';
+    resetFilters();
+    ui.view = 'library';
     ui.selectedIds.clear(); ui.batchMode=false;
-    document.getElementById('search-input').value=''; closeInspector(); render(); toast('已恢复完整备份');
+    closeInspector(); render(); toast('已恢复完整备份');
   } catch { toast('无法识别此文件，个人库已保留'); }
   finally { input.value=''; }
 });

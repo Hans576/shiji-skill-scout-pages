@@ -9,6 +9,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const HISTORY_REQUESTS = 25;
 const QUALITY_SCHEMA = 3;
+const SKILL_PATH_WINDOW = 500;
 const LIMITS = { requests: 430, catalogRepos: 180, trackedRepos: 80, newRepos: 42, checksPerRun: 35, visible: 58 };
 const IDENTITY = /^[a-z0-9-]{1,39}\/[a-z0-9_.-]{1,100}$/i;
 const SKILL_PATH = /^(?:(?:\.?(?:[a-z0-9_][a-z0-9_. -]*))\/)*SKILL\.md$/i;
@@ -336,44 +337,68 @@ async function attachStarHistory(api, entries, state, now) {
 }
 
 
-function preferEntries(tree, repo, catalogSkillPaths) {
+function preferEntries(tree, preferredPaths) {
   return tree
     .filter(node => node.type === 'blob' && /^100(?:644|755)$/.test(node.mode) && node.size <= 70_000 && node.size > 130 &&
       /^[a-f0-9]{40}$/i.test(node.sha || '') && SKILL_PATH.test(node.path || '') && !SKIP_PATH.test(node.path))
-    .sort((a,b) => Number(catalogSkillPaths.has(repo.slug + ':' + b.path)) - Number(catalogSkillPaths.has(repo.slug + ':' + a.path)) ||
+    .sort((a,b) => Number(preferredPaths.has(b.path)) - Number(preferredPaths.has(a.path)) ||
       Number(b.path === 'SKILL.md') - Number(a.path === 'SKILL.md') || a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
 }
 
-// Persist only a bounded pending path list, with the immutable commit it belongs to.
-async function checkEntries(api, repo, previous, now, catalogSkillPaths) {
+function catalogPathsFor(repo, catalogSkillPaths) {
+  const prefix = repo.slug + ':';
+  return [...catalogSkillPaths.keys()].filter(key=>key.startsWith(prefix)).map(key=>key.slice(prefix.length))
+    .filter(path=>SKILL_PATH.test(path) && !SKIP_PATH.test(path));
+}
+
+// Keep the pending window bounded and the ordering fixed for the pinned commit.
+export async function checkEntries(api, repo, previous, now, catalogSkillPaths) {
   const old = previous.checkpoint;
   if (old?.retryAt > now) return { ...previous, waiting:true };
-  if (!old && previous.checked && now - previous.checked < 3*DAY && previous.checkedPush === repo.pushedAt && previous.queueSchema === QUALITY_SCHEMA) {
+  const sameRevision = previous.checkedPush === repo.pushedAt && previous.queueSchema === QUALITY_SCHEMA;
+  if (!old && previous.incomplete && previous.coverageExhausted && sameRevision) {
+    return { ...previous, cached:true };
+  }
+  if (!old && sameRevision && previous.checked && !previous.incomplete && now - previous.checked < 3*DAY) {
     return { ...previous, cached:true };
   }
   let checkpoint = old || null;
   if (checkpoint?.commit) checkpoint = {...checkpoint, pending:[...checkpoint.pending], accepted:[...checkpoint.accepted]};
+  if (!checkpoint && sameRevision && previous.incomplete && previous.entries?.[0]?.commit) {
+    checkpoint = {commit:previous.entries[0].commit,pushedAt:previous.checkedPush,pending:[],accepted:previous.entries.slice(),incomplete:true};
+  }
   const retry = (from, extra={}) => {
     const attempt = (from?.attempt || 0)+1;
     return {...extra, failed:true, checkpoint:{ ...(from||{}), pushedAt:from?.pushedAt || repo.pushedAt, attempt,
       retryAt:now + Math.min(4*HOUR, 20*60_000 * 2**(attempt-1)) }};
   };
-  if (!checkpoint?.commit) {
-    const revision = await api.json('/repos/' + repo.slug + '/commits/' + encodeURIComponent(repo.defaultBranch));
-    const commit = revision.data?.sha, treeSha = revision.data?.commit?.tree?.sha;
-    if (!revision.ok || !/^[a-f0-9]{40}$/i.test(commit || '') || !/^[a-f0-9]{40}$/i.test(treeSha || '')) return retry(checkpoint);
+  const hasUnloadedPaths = () => checkpoint?.totalPaths > checkpoint?.nextPath ||
+    Boolean(checkpoint?.incomplete && !Number.isSafeInteger(checkpoint?.nextPath));
+  if (!checkpoint?.commit || (!checkpoint.pending.length && hasUnloadedPaths())) {
+    const pinnedCommit = checkpoint?.commit;
+    const offset = pinnedCommit ? checkpoint.nextPath ?? SKILL_PATH_WINDOW : 0;
+    let commit = pinnedCommit, treeSha = checkpoint?.treeSha;
+    if (!treeSha) {
+      const revision = await api.json('/repos/' + repo.slug + '/commits/' + encodeURIComponent(pinnedCommit || repo.defaultBranch));
+      commit = revision.data?.sha;
+      treeSha = revision.data?.commit?.tree?.sha;
+      if (!revision.ok || !/^[a-f0-9]{40}$/i.test(commit || '') || (pinnedCommit && commit !== pinnedCommit) ||
+          !/^[a-f0-9]{40}$/i.test(treeSha || '')) return retry(checkpoint);
+    }
     const treeResponse = await api.json('/repos/' + repo.slug + '/git/trees/' + treeSha + '?recursive=1');
     if (!treeResponse.ok || !Array.isArray(treeResponse.data?.tree)) return retry(checkpoint);
     const tree = treeResponse.data.tree;
-    const listed = preferEntries(tree,repo,catalogSkillPaths);
-    const knownMissing = treeResponse.data.truncated ? [...catalogSkillPaths.keys()]
-      .filter(key=>key.startsWith(repo.slug+':')).map(key=>key.slice(repo.slug.length+1))
-      .filter(path=>SKILL_PATH.test(path) && !SKIP_PATH.test(path) && !listed.some(node=>node.path===path))
+    const preferred = checkpoint?.preferred || catalogPathsFor(repo,catalogSkillPaths);
+    const listed = preferEntries(tree,new Set(preferred));
+    const listedPaths = new Set(listed.map(node=>node.path));
+    const knownMissing = treeResponse.data.truncated ? preferred.filter(path=>!listedPaths.has(path))
       .map(path=>({path,sha:null})) : [];
     const all = [...knownMissing,...listed];
-    checkpoint = {commit,pushedAt:repo.pushedAt,readme:tree.some(v => v.type === 'blob' && /^readme(?:\.[a-z0-9]+)?$/i.test(v.path)),
-      pending:all.slice(0,500).map(e=>({path:e.path,sha:e.sha})),
-      accepted:[], attempt:0, retryAt:0, incomplete:treeResponse.data.truncated === true || all.length>500};
+    const pending = all.slice(offset,offset+SKILL_PATH_WINDOW).map(e=>({path:e.path,sha:e.sha}));
+    checkpoint = {...checkpoint,commit,treeSha,pushedAt:pinnedCommit ? checkpoint.pushedAt : repo.pushedAt,
+      readme:tree.some(v => v.type === 'blob' && /^readme(?:\.[a-z0-9]+)?$/i.test(v.path)), preferred,pending,
+      accepted:checkpoint?.accepted || [],nextPath:offset+pending.length,totalPaths:all.length,
+      attempt:0,retryAt:0,incomplete:treeResponse.data.truncated === true};
   }
   const pending = checkpoint.pending;
   let failed = false;
@@ -394,8 +419,9 @@ async function checkEntries(api, repo, previous, now, catalogSkillPaths) {
   checkpoint.accepted = checkpoint.accepted.sort(compareEntries).slice(0,12);
   const checked = checkpoint.accepted.length || !checkpoint.pending.length ? now : previous.checked;
   const entries = checkpoint.accepted.length || !checkpoint.pending.length ? checkpoint.accepted : previous.entries || [];
+  const hasPending = checkpoint.pending.length > 0 || hasUnloadedPaths();
   const result = {checked,checkedPush:checkpoint.pushedAt,entries,queueSchema:QUALITY_SCHEMA,
-    incomplete:checkpoint.incomplete,checkpoint:checkpoint.pending.length ? checkpoint : null};
+    incomplete:checkpoint.incomplete,coverageExhausted:Boolean(checkpoint.incomplete && !hasPending),checkpoint:hasPending ? checkpoint : null};
   if (failed) return retry(checkpoint,result);
   if (result.checkpoint) {checkpoint.attempt=0;checkpoint.retryAt=0;}
   return result;
@@ -601,7 +627,8 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
   const backlog=Object.values(currentState).filter(r=>r.checkpoint);
   const coverage = { ...stats, pendingVerification:backlog.length, metadataRecovered, resumedChecks, recoveredChecks,
     retryPending:backlog.filter(r=>r.checkpoint.attempt>0).length+Object.keys(metadataRetry).length,
-    pendingSkillPaths:backlog.reduce((n,r)=>n+(r.checkpoint.pending?.length || 0),0), discoveryLanes:lanesSucceeded.length, totalLanes:QUERIES.length, repositoriesSampled:sampled.size,
+    pendingSkillPaths:backlog.reduce((n,r)=>n+(r.checkpoint.pending?.length || 0)+
+      Math.max(0,(r.checkpoint.totalPaths || 0)-(r.checkpoint.nextPath || 0)),0), discoveryLanes:lanesSucceeded.length, totalLanes:QUERIES.length, repositoriesSampled:sampled.size,
     catalogRepositories:knownRepos.size, repositoriesInspected:newAndOld.length-cacheHits, cachedChecks:cacheHits,
     limitedPathChecks:checksLimited, failedChecks:checksFailed, checkedEntries:entries.length, baselines24h, baselines7d,
     risingMode:'repository_net_stars', minimumGrowth:'24h±4h, max(5,ceil(sqrt(priorStars)/4))', history, quality };
@@ -625,7 +652,7 @@ async function main() {
   if (snapshotToVerify !== undefined) {
     if (!publicUrl || !snapshotToVerify) throw new Error('No Pages URL or snapshot to verify');
     for (let tries = 0; tries < 8; tries++) {
-      if (await liveSnapshotId(publicUrl) === snapshotToVerify) {
+      if ((await readLiveSnapshot(publicUrl))?.snapshotId === snapshotToVerify) {
         const state = await readJson(values.state,{});
         if (state.ops?.schema === 2) {
           const ops = observePublication(state.ops,snapshotToVerify,Date.now());
@@ -653,9 +680,9 @@ async function main() {
     externalSlot:process.env.RADAR_EXTERNAL_SLOT });
   if (event === 'schedule' && !attempt) console.warn('::warning::Could not assign this scheduled run to a sampling slot.');
   if (event === 'workflow_dispatch' && process.env.RADAR_EXTERNAL_SLOT && !attempt) throw new Error('Invalid independent scheduler slot');
-  const liveId = await liveSnapshotId(publicUrl);
-  const currentOps = observePublication(state.ops?.schema === 2 ? state.ops : {schema:2},liveId,Date.now());
-  const action = fallbackAction(attempt,now,old,currentOps);
+  const live = await readLiveSnapshot(publicUrl);
+  const currentOps = observePublication(state.ops?.schema === 2 ? state.ops : {schema:2},live?.snapshotId,Date.now());
+  const action = fallbackAction(attempt,now,old,currentOps,live);
   if (action !== 'sample') {
     const nextId = action === 'publish' ? old.snapshotId : '';
     if (action === 'publish') console.log('Republishing saved snapshot ' + nextId);
@@ -691,7 +718,7 @@ async function main() {
   console.log(JSON.stringify({ status:output.status, cards:output.items.length, sampledAt:output.sampledAt, ...output.coverage }));
 }
 
-async function liveSnapshotId(publicUrl) {
+async function readLiveSnapshot(publicUrl) {
   if (!publicUrl) return null;
   try {
     const url = new URL(publicUrl);
@@ -699,7 +726,7 @@ async function liveSnapshotId(publicUrl) {
     const response = await fetch(url,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4500)});
     if (!response.ok) return null;
     const data = await response.json();
-    return typeof data.snapshotId === 'string' ? data.snapshotId : null;
+    return typeof data.snapshotId === 'string' ? {snapshotId:data.snapshotId, sampledAt:Date.parse(data.sampledAt || '')} : null;
   } catch { return null; }
 }
 

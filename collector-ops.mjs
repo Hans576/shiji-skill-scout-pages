@@ -30,13 +30,18 @@ export function observePublication(previous, liveId, now) {
   return {...previous,history};
 }
 
-export function fallbackAction(attempt, now, saved, ops) {
+export function fallbackAction(attempt, now, saved, ops, live) {
   if (!attempt) return 'sample';
   const {slot} = attempt;
   if (now >= slot + PUBLISH_GRACE) return 'expired';
-  const existing = ops.history.find(x=>x.slot === slot && x.publishedAt);
-  if (existing) return 'skip';
-  if (saved?.snapshotId && ops.history.some(x=>x.slot === slot && x.snapshotId === saved.snapshotId)) return 'publish';
+  const existing = ops.history.some(row=>row.slot === slot && row.publishedAt);
+  const savedForSlot = saved?.snapshotId && ops.history.some(row=>row.slot === slot && row.snapshotId === saved.snapshotId);
+  const savedAt = Date.parse(saved?.sampledAt || '');
+  const knownRollback = live && live.snapshotId !== saved?.snapshotId && live.sampledAt < savedAt;
+  // Recover the newest saved artifact when the live site has verifiably rolled back.
+  if (existing) return savedForSlot && knownRollback ? 'publish' : 'skip';
+  const liveIsNewer = live && live.sampledAt > savedAt;
+  if (savedForSlot && !liveIsNewer) return 'publish';
   return slot === expectedSlot(now) ? 'sample' : 'expired';
 }
 
