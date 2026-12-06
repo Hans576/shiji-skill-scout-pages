@@ -398,7 +398,7 @@
     .banner-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
     /* Interactive Spotlight Cards */
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(318px, 1fr)); gap: 15px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 318px), 1fr)); gap: 15px; }
     .card {
       background: var(--surface); backdrop-filter: blur(12px);
       border: 1px solid var(--border); border-radius: var(--radius);
@@ -530,6 +530,61 @@
     .discovery-list .list-desc { white-space: normal; }
     .list-badges { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
     .list-ops { display: flex; align-items: center; gap: 4px; }
+
+    /* Discovery results put the purpose and copy action alongside the title. */
+    .card.discovery-card {
+      min-width: 0; gap: 8px; padding: 14px; border-radius: 12px;
+      background: var(--surface-solid); backdrop-filter: none; box-shadow: none;
+      transition: border-color 160ms ease;
+    }
+    .card.discovery-card::after { content: none; }
+    .card.discovery-card:hover { transform: none; box-shadow: none; border-color: var(--primary-border); }
+    .card.discovery-card.selected-card { border-color: var(--primary); }
+    [data-theme="dark"] .card.discovery-card { box-shadow: none; }
+    .discovery-card .card-head { align-items: flex-start; }
+    .discovery-card .card-heading { flex: 1; }
+    .discovery-card .card-title { color: var(--text); font-size: 15px; cursor: auto; }
+    .discovery-card-title-link {
+      padding: 0; border: 0; background: transparent; color: inherit; font: inherit;
+      letter-spacing: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer;
+    }
+    .discovery-card-title-link:hover { color: var(--primary); }
+    .discovery-card-top-actions { display: flex; align-items: center; flex-shrink: 0; gap: 5px; }
+    .discovery-card .skill-original, .discovery-card-row .skill-original { color: var(--text-secondary); font-size: 11px; }
+    .discovery-card .card-desc { line-height: 1.5; overflow-wrap: anywhere; }
+    .discovery-card .b-best { width: fit-content; }
+    .discovery-card .skill-prompt, .discovery-card-row .skill-prompt { display: block; }
+    .discovery-card .skill-prompt-copy, .discovery-card-row .skill-prompt-copy {
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+      overflow: hidden; overflow-wrap: anywhere;
+    }
+    .discovery-card .card-actions { padding-top: 0; border-top: 0; flex-wrap: wrap; }
+    .discovery-card :is(.btn, .star-btn), .discovery-card-row :is(.btn, .star-btn) { min-height: 32px; }
+    .discovery-card .star-btn, .discovery-card-row .star-btn { min-width: 32px; }
+    .discovery-card :is(.btn, .star-btn):is(:hover, :active), .discovery-card-row :is(.btn, .star-btn):is(:hover, :active) { transform: none; }
+    .discovery-card .discovery-card-copy, .discovery-card-row .discovery-card-copy {
+      background: var(--primary-soft); color: var(--primary); border-color: var(--primary-border);
+    }
+    .discovery-card .discovery-card-copy:hover, .discovery-card-row .discovery-card-copy:hover { border-color: var(--primary); }
+    .discovery-card :is(button, a):focus-visible, .discovery-card-row button:focus-visible {
+      outline: 2px solid var(--primary); outline-offset: 2px;
+    }
+    .list-row.discovery-card-row {
+      grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.7fr) auto auto;
+      gap: 9px; padding: 9px 12px;
+    }
+    .discovery-card-row .list-name { overflow-wrap: anywhere; }
+    .discovery-card-row .list-desc { min-width: 0; }
+    .discovery-card-row .list-desc .card-desc { min-height: 0; font-size: inherit; }
+    .discovery-card-row .skill-prompt-copy { -webkit-line-clamp: 1; }
+    @media (max-width: 980px) {
+      .list-row.discovery-card-row { grid-template-columns: minmax(0, 1fr) auto; }
+      .discovery-list .discovery-card-row .list-name { grid-column: 1 / -1; }
+      .discovery-list .discovery-card-row .list-badges { display: flex; grid-column: 2; grid-row: 3; }
+      .discovery-list .discovery-card-row .list-ops { grid-column: 1; grid-row: 3; }
+      .discovery-card :is(.btn, .star-btn), .discovery-card-row :is(.btn, .star-btn) { min-height: 40px; }
+      .discovery-card .star-btn, .discovery-card-row .star-btn { min-width: 40px; }
+    }
 
     /* Resource groups */
     .step-block {
@@ -771,6 +826,73 @@
       .search-input-box {min-width:0}
       .suites-grid {grid-template-columns:minmax(0,1fr)}
     }
+    /* 发现广场：搜索、常用用途、更多筛选、结果 */
+    #filter-region.is-discovery .search-bar-wrap {margin-bottom:10px}
+    #filter-region.is-discovery .search-input-box {min-width:0}
+    #filter-region.is-discovery #search-input {
+      min-height:48px;padding-inline:40px 58px;border-color:var(--primary-border);
+      font-size:16px;font-weight:500;
+    }
+    #filter-region.is-discovery #search-input:focus {border-color:var(--primary)}
+    #filter-region.is-discovery #search-input::-webkit-search-cancel-button {display:none}
+    #filter-region.is-discovery #search-directions .context-banner {
+      display:flex;align-items:center;justify-content:flex-start;gap:10px 16px;margin:0 0 8px;
+      padding:10px 12px;border-color:var(--primary-border);background:var(--primary-soft);
+    }
+    #filter-region.is-discovery #search-directions strong {font-size:13px}
+    #filter-region.is-discovery .discovery-filters {
+      gap:6px;padding:0;margin-bottom:10px;border:0;background:transparent;
+    }
+    #filter-region.is-discovery .discovery-quick-row {
+      display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px;
+    }
+    #filter-region.is-discovery .discovery-quick-choices {
+      display:flex;align-items:center;gap:6px;overflow-x:auto;padding:2px 2px 5px;scrollbar-width:thin;
+    }
+    #filter-region.is-discovery .discovery-quick-choices .cat-pill {flex:none;white-space:nowrap}
+    #filter-region.is-discovery .cat-pill {min-height:34px}
+    #filter-region.is-discovery .cat-pill[aria-pressed="true"] {
+      border-color:var(--primary-border);color:var(--primary);background:var(--primary-soft);box-shadow:none;
+    }
+    #filter-region.is-discovery .discovery-filter-toggle {
+      display:inline-flex;justify-content:center;align-items:center;gap:5px;min-height:36px;
+      padding:0 10px;border:1px solid var(--border-strong);border-radius:8px;
+      color:var(--text);background:var(--surface-solid);font:inherit;font-size:13px;font-weight:650;
+      white-space:nowrap;cursor:pointer;
+    }
+    #filter-region.is-discovery .discovery-filter-toggle .ic {width:15px;height:15px}
+    #filter-region.is-discovery .discovery-filter-toggle:hover {border-color:var(--primary)}
+    #filter-region.is-discovery .discovery-filter-toggle[aria-expanded="true"] {
+      border-color:var(--primary-border);color:var(--primary);background:var(--primary-soft);
+    }
+    #filter-region.is-discovery .discovery-filter-toggle span {
+      min-width:1.3em;padding:0 3px;border-radius:4px;background:var(--primary-soft);color:var(--primary);
+      text-align:center;font-size:11px;font-variant-numeric:tabular-nums;
+    }
+    #filter-region.is-discovery :is(.cat-pill,.discovery-filter-toggle,#sort-select):focus-visible {
+      outline:2px solid var(--primary);outline-offset:1px;
+    }
+    #filter-region.is-discovery .discovery-active {margin:0;padding:0 2px;color:var(--text-secondary);font-size:12px}
+    #filter-region.is-discovery .discovery-advanced {
+      display:grid;gap:10px;padding:12px;margin-top:2px;border:1px solid var(--border);
+      border-radius:var(--radius);background:var(--surface-solid);
+    }
+    #filter-region.is-discovery :is(.discovery-advanced,.discovery-results,#btn-discovery-reset)[hidden] {display:none}
+    #filter-region.is-discovery .discovery-controls {margin:0;gap:8px 16px}
+    #filter-region.is-discovery .discovery-results {
+      align-items:center;flex-wrap:wrap;gap:4px 10px;margin-bottom:10px;
+    }
+    #filter-region.is-discovery .discovery-count {font-weight:650}
+    #filter-region.is-discovery .discovery-results .banner-actions {gap:4px 8px}
+    #filter-region.is-discovery .discovery-results :is(#sort-select,.btn) {min-height:34px}
+    @media (max-width:600px) {
+      #filter-region.is-discovery #search-input {padding-inline:36px 50px}
+      #filter-region.is-discovery .discovery-quick-choices {gap:4px}
+      #filter-region.is-discovery .discovery-quick-row {gap:5px}
+      #filter-region.is-discovery .discovery-filter-toggle {padding-inline:7px}
+      #filter-region.is-discovery .discovery-filter-toggle .ic {width:13px;height:13px}
+      #filter-region.is-discovery :is(.discovery-filter-toggle,.cat-pill) {min-height:38px}
+    }
 </style>
 </head>
 <body>
@@ -868,14 +990,13 @@
     <div id="banner-host"></div>
 
     <section id="filter-region">
-      <div class="discovery-filters" id="discovery-filters" hidden></div>
       <div class="search-bar-wrap">
         <div class="search-input-box">
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           <input id="search-input" type="search" aria-label="搜索 Skill" placeholder="搜索 Skill">
           <button class="search-clear" id="search-clear">清空</button>
         </div>
-        <select class="ctrl" id="sort-select" title="排序方式">
+        <select class="ctrl" id="sort-select" aria-label="排序方式">
           <option value="recommend">默认排序</option>
           <option value="stars">GitHub Stars 最高</option>
           <option value="variants">多版本优先</option>
@@ -884,6 +1005,7 @@
       </div>
 
       <div id="search-directions" hidden></div>
+      <div class="discovery-filters" id="discovery-filters" hidden></div>
       <div class="cat-strip" id="cat-strip"></div>
       <div class="subcat-strip" id="subcat-strip"></div>
 
@@ -903,6 +1025,13 @@
           </select>
           <select class="ctrl" id="filter-eco"><option value="">全部生态工具</option></select>
           <button class="btn btn-ghost btn-xs" id="btn-reset">重置</button>
+        </div>
+      </div>
+      <div class="discovery-results" id="discovery-results" hidden>
+        <p class="discovery-count" id="discovery-count" role="status"></p>
+        <div class="banner-actions">
+          <button class="btn btn-ghost btn-xs" id="btn-discovery-reset" hidden>清除筛选</button>
+          <button class="btn btn-ghost btn-xs" id="btn-discovery-batch" aria-pressed="false">批量管理</button>
         </div>
       </div>
     </section>
@@ -1567,8 +1696,9 @@ function downloadJson(value,filename) {
 }
 
 const ui = {
-  view: 'radar',
+  view: location.hash === '#explore' ? 'explore' : 'radar',
   discoveryAll: false,
+  discoveryFiltersOpen: false,
   foldSuites: true,
   suiteBack: 'workshop',
   industry: '',
@@ -2113,13 +2243,26 @@ function skillDisplayPurpose(skill) {
   return /\p{Script=Han}/u.test(purpose) && !/^(?:用途待核实|已定位 SKILL\.md，详细用途待核实|暂无简介)/.test(purpose) ? purpose : '';
 }
 
+function normalizeSkillPrompt(value) {
+  let prompt = typeof value === 'string' ? value.trim() : '';
+  const prefix = /^发给\s*AI\s*[:：]\s*/i;
+  const closingQuote = {'「':'」', '『':'』', '“':'”', '"':'"'};
+  while (prefix.test(prompt)) {
+    prompt = prompt.replace(prefix, '').trim();
+    if (prompt.length > 1 && closingQuote[prompt[0]] === prompt.at(-1)) {
+      prompt = prompt.slice(1, -1).trim();
+    }
+  }
+  return prompt;
+}
+
 function skillPromptText(skill) {
-  return skill.usageTip?.trim() || `用 ${skill.name} 帮我处理以下任务。先读原文，确认需要哪些材料和能交付什么。`;
+  return normalizeSkillPrompt(skill.usageTip) || `用 ${skill.name} 帮我处理以下任务。先读原文，确认需要哪些材料和能交付什么。`;
 }
 
 function renderSkillPrompt(skill) {
   const prompt = skillPromptText(skill);
-  return `<p class="skill-prompt" title="${esc(prompt)}"><strong>发给 AI：</strong>「${esc(prompt)}」</p>`;
+  return `<p class="skill-prompt" title="${esc(prompt)}"><span class="skill-prompt-copy"><strong>发给 AI：</strong>「${esc(prompt)}」</span></p>`;
 }
 
 const preferredSkills = new Set(OVERLAPS.map(group => group.recommendedId));
@@ -2133,7 +2276,37 @@ function renderSkillTags(skill) {
     tags.map(tag => '<span class="badge b-cat">' + esc(tag) + '</span>').join('') + '</div>' : '';
 }
 
-function renderSkillCard(skill, index, {rank, week, growth, source = skill.sourceUrl, batch = false} = {}) {
+function renderDiscoverySkillCard(skill, batch) {
+  const id = esc(skill.id), name = esc(skill.name), title = esc(skillDisplayTitle(skill));
+  const saved = isSaved(skill.id), selected = batch && ui.selectedIds.has(skill.id);
+  const purpose = esc(skillDisplayPurpose(skill) || '用途待确认，可查看原文。');
+  return `<article class="card skill-card discovery-card${selected ? ' selected-card' : ''}">
+    <div class="card-head">
+      ${batch ? `<input type="checkbox" class="batch-cb" data-batch-id="${id}" aria-label="选择 ${name}" ${selected ? 'checked' : ''}>` : ''}
+      <div class="card-heading">
+        <h3 class="card-title"><button class="discovery-card-title-link" data-open-inspector="${id}">${title}</button></h3>
+        <span class="skill-original" title="${name}">${name}</span>
+      </div>
+      <div class="discovery-card-top-actions">
+        ${renderGhStarPill(skill)}
+        <button class="star-btn ${saved ? 'saved' : ''}" data-save="${id}" aria-label="${saved ? '取消收藏' : '收藏'}" aria-pressed="${saved}">${saved ? ICONS.starFill : ICONS.star}</button>
+      </div>
+    </div>
+    <p class="card-desc" title="${purpose}">${purpose}</p>
+    ${preferredSkillMark(skill)}
+    ${renderSkillPrompt(skill)}
+    <div class="card-actions">
+      <div class="card-actions-left">
+        <button class="btn btn-xs discovery-card-copy" data-copy-prompt="${id}">复制给 AI</button>
+        <button class="btn btn-ghost btn-xs" data-open-inspector="${id}">详情</button>
+      </div>
+      ${safeWebUrl(skill.sourceUrl) ? `<a class="btn btn-ghost btn-xs" href="${esc(skill.sourceUrl)}" target="_blank" rel="noopener">${githubEntry(skill.sourceUrl) ? 'GitHub' : '来源'} ↗</a>` : ''}
+    </div>
+  </article>`;
+}
+
+function renderSkillCard(skill, index, {rank, week, growth, source = skill.sourceUrl, batch = false, discovery = false} = {}) {
+  if (discovery) return renderDiscoverySkillCard(skill, batch);
   const saved = isSaved(skill.id), selected = batch && ui.selectedIds.has(skill.id);
   const id = esc(skill.id);
   const purpose = skillDisplayPurpose(skill);
@@ -2661,25 +2834,47 @@ function filterDiscovery(skills) {
     (!step || matchesDiscoveryStep(skill, step))));
   const availablePurposes = DISCOVERY_PURPOSES.filter(item => pool.some(skill => industryMatch(skill, industry) && purposeMatch(skill, item)));
   const availableSteps = steps.filter(part => pool.some(skill => industryMatch(skill, industry) && matchesDiscoveryStep(skill, part)));
+  const commonPurposeIds = ['frontend', 'office', 'video', 'game', 'content', 'agent'];
+  const commonPurposes = commonPurposeIds.map(id => availablePurposes.find(item => item.id === id)).filter(Boolean);
+  const otherPurposes = availablePurposes.filter(item => !commonPurposeIds.includes(item.id));
+  const options = (key, items) => items.map(item => {
+    const active = ui[key] === item.id;
+    return `<button type="button" class="cat-pill ${active ? 'active' : ''}" data-${key}="${esc(item.id)}" aria-pressed="${active}">${esc(item.label)}</button>`;
+  }).join('');
   const choices = (label, key, items, allLabel) => `
     <div class="discovery-row">
       <span class="discovery-label" id="discovery-${key}">${label}</span>
       <div class="discovery-choices" role="group" aria-labelledby="discovery-${key}">
-        ${[{id:'',label:allLabel}, ...items].map(item => {
-          const active = ui[key] === item.id;
-          return `<button class="cat-pill ${active ? 'active' : ''}" data-${key}="${esc(item.id)}" aria-pressed="${active}">${esc(item.label)}</button>`;
-        }).join('')}
+        ${options(key, allLabel ? [{id:'', label:allLabel}, ...items] : items)}
       </div>
     </div>`;
 
+  const sourceLabel = document.getElementById('filter-trust').querySelector(`option[value="${CSS.escape(ui.trust)}"]`)?.textContent;
+  const activeFilters = [purpose?.label, industry?.label, step?.label, ui.category, ui.trust && sourceLabel,
+    ui.discoveryAll && '含未核验项目', !ui.foldSuites && '不合并系列工具'].filter(Boolean);
   const host = document.getElementById('discovery-filters');
-  host.innerHTML = `<div class="discovery-controls">
-    <label><input type="checkbox" id="discovery-curated" ${!ui.discoveryAll && !ui.trust ? 'checked' : ''}>只看精选与 GitHub 热门</label>
-    <label><input type="checkbox" id="discovery-fold" ${ui.foldSuites ? 'checked' : ''}>合并同系列工具</label>
-    </div>` +
-    (availableIndustries.length ? choices('行业', 'industry', availableIndustries, '全部行业') : '') +
-    (availablePurposes.length ? choices('用途', 'purpose', availablePurposes, '全部用途') : '') +
-    (availableSteps.length ? choices('任务', 'step', availableSteps, '全部任务') : '');
+  const quickChoices = host.querySelector('.discovery-quick-choices');
+  const quickScroll = quickChoices?.scrollLeft || 0;
+  host.innerHTML = `<div class="discovery-quick-row">
+    <div class="discovery-quick-choices" role="group" aria-label="常用用途">
+      ${options('purpose', [{id:'', label:'全部用途'}, ...commonPurposes])}
+    </div>
+    <button type="button" class="discovery-filter-toggle" id="discovery-filter-toggle" aria-expanded="${ui.discoveryFiltersOpen}" aria-controls="discovery-advanced">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h18M6 12h12M9 18h6"/></svg>
+      更多筛选${activeFilters.length ? ` <span>${activeFilters.length}</span>` : ''}
+    </button>
+  </div>
+  ${activeFilters.length ? `<p class="discovery-active">已选 ${activeFilters.map(esc).join(' · ')}</p>` : ''}
+  <div class="discovery-advanced" id="discovery-advanced" ${ui.discoveryFiltersOpen ? '' : 'hidden'}>
+    ${otherPurposes.length ? choices('用途', 'purpose', otherPurposes) : ''}
+    ${availableIndustries.length || industry ? choices('行业', 'industry', availableIndustries, '全部行业') : ''}
+    ${availableSteps.length || step ? choices('任务', 'step', availableSteps, '全部任务') : ''}
+    <div class="discovery-controls">
+      <label><input type="checkbox" id="discovery-curated" ${!ui.discoveryAll && !ui.trust ? 'checked' : ''}>只看精选与 GitHub 热门</label>
+      <label><input type="checkbox" id="discovery-fold" ${ui.foldSuites ? 'checked' : ''}>合并同系列工具</label>
+    </div>
+  </div>`;
+  host.querySelector('.discovery-quick-choices').scrollLeft = quickScroll;
 
   const matchedSteps = step ? [step] : steps;
   const matched = pool.filter(skill => industryMatch(skill, industry) &&
@@ -2736,6 +2931,12 @@ function renderDiscoverySeries(entry, list = false) {
 }
 
 function render(skipStarRefresh = false) {
+  const isExploreLink = location.hash === '#explore';
+  if ((ui.view === 'explore' && !location.hash) || (ui.view !== 'explore' && isExploreLink)) {
+    const url = new URL(location.href);
+    url.hash = ui.view === 'explore' ? 'explore' : '';
+    history.replaceState(history.state, '', url);
+  }
   if (!skipStarRefresh) scheduleStars();
   const full = allSkills();
   renderSidebar(full);
@@ -2765,6 +2966,7 @@ function render(skipStarRefresh = false) {
 
   filterRegion.style.display = 'block';
   const isDiscovery = ui.view === 'explore';
+  filterRegion.classList.toggle('is-discovery', isDiscovery);
   const isCollectionView = ui.view.startsWith('col:');
   const isLibraryView = ui.view === 'library';
   const scoped = getScopedSkills(full);
@@ -2822,20 +3024,28 @@ function render(skipStarRefresh = false) {
   const legacyToolbar = document.getElementById('filter-toolbar');
   const sortSelect = document.getElementById('sort-select');
   const discoveryHost = document.getElementById('discovery-filters');
+  const discoveryResults = document.getElementById('discovery-results');
+  const sortHost = isDiscovery ? discoveryResults.querySelector('.banner-actions') : filterRegion.querySelector('.search-bar-wrap');
   const directionsHost = document.getElementById('search-directions');
   const catStrip = document.getElementById('cat-strip');
   const subStrip = document.getElementById('subcat-strip');
   discoveryHost.hidden = !isDiscovery;
+  discoveryResults.hidden = !isDiscovery;
   legacyToolbar.style.display = isDiscovery || isCollectionView ? 'none' : 'flex';
-  sortSelect.hidden = isDiscovery;
+  if (sortSelect.parentElement !== sortHost) {
+    if (isDiscovery) sortHost.prepend(sortSelect);
+    else sortHost.append(sortSelect);
+  }
+  sortSelect.value = ui.sort;
+  document.getElementById('search-input').placeholder = isDiscovery ? '搜中文用途、Skill 名称或 GitHub 链接' : '搜索 Skill';
   directionsHost.hidden = true;
   catStrip.innerHTML = '';
   subStrip.innerHTML = '';
 
-  const hasDiscoveryFilters = Boolean(ui.industry || ui.purpose || ui.category || ui.trust || ui.query);
   let filtered;
   if (isDiscovery) {
     filtered = filterSearchDirection(filterDiscovery(scoped), directionsHost);
+    if (ui.sort !== 'recommend') filtered = sortSkills(filtered);
   } else {
     filtered = isCollectionView ? scoped : scoped.filter(s => (!ui.trust || s.trustTier === ui.trust) && (!ui.eco || s.ecosystem === ui.eco));
     if (ui.query) filtered = ScoutSearch.rank(filtered, ui.query);
@@ -2868,59 +3078,63 @@ function render(skipStarRefresh = false) {
     }
     ecoSelect.value = ui.eco;
     document.getElementById('filter-trust').value = ui.trust;
-    sortSelect.value = ui.sort;
     const batchBtn = document.getElementById('btn-batch-mode');
     batchBtn.classList.toggle('active-toggle', ui.batchMode);
     batchBtn.textContent = ui.batchMode ? '退出批量管理' : '批量管理';
   }
 
   const host = document.getElementById('content-host');
+  const entries = isDiscovery ? discoveryEntries(filtered) : filtered;
+  if (isDiscovery) {
+    const count = document.getElementById('discovery-count');
+    const total = filtered.length.toLocaleString('zh-CN');
+    const resultText = entries.length === filtered.length
+      ? `${total} 个 Skill`
+      : `${total} 个 Skill · 合并后 ${entries.length.toLocaleString('zh-CN')} 项`;
+    if (count.textContent !== resultText) count.textContent = resultText;
+    document.getElementById('btn-discovery-reset').hidden =
+      !(ui.industry || ui.purpose || ui.category || ui.trust || ui.query || ui.discoveryAll || !ui.foldSuites);
+    const batchButton = document.getElementById('btn-discovery-batch');
+    batchButton.setAttribute('aria-pressed', ui.batchMode);
+    batchButton.textContent = ui.batchMode ? '退出批量管理' : '批量管理';
+  }
   if (!filtered.length) {
     host.innerHTML = `<div class="empty-state anim-in">
       <h3>${isLibraryView && !scoped.length ? '暂无 Skill' : '没有匹配的 Skill'}</h3>
-      <button class="btn btn-secondary" id="btn-empty-reset" ${isLibraryView && !scoped.length ? 'hidden' : ''}>清除筛选</button>
+      ${isDiscovery ? '<p>换个关键词，或调整筛选条件。</p>' : `<button class="btn btn-secondary" id="btn-empty-reset" ${isLibraryView && !scoped.length ? 'hidden' : ''}>清除筛选</button>`}
       ${isLibraryView && !scoped.length ? '<button class="btn btn-secondary" data-view="explore">前往发现广场</button>' : ''}
     </div>`;
     updateBatchBar();
     return;
   }
 
-  const entries = isDiscovery ? discoveryEntries(filtered) : filtered;
   const visible = entries.slice(0, ui.pageLimit);
   const remaining = entries.length - visible.length;
-  const sourceLabel = ui.trust ? document.querySelector(`#filter-trust option[value="${CSS.escape(ui.trust)}"]`)?.textContent : '';
-  host.innerHTML = isDiscovery ? `<div class="discovery-results">
-    <div class="discovery-result-info">
-      <p class="discovery-count" role="status">${[ui.category, sourceLabel, filtered.length.toLocaleString('zh-CN') + ' 个 Skill'].filter(Boolean).map(esc).join(' · ')}</p>
-    </div>
-    <div class="banner-actions">
-      ${hasDiscoveryFilters ? '<button class="btn btn-ghost btn-xs" id="btn-discovery-reset">清除筛选</button>' : ''}
-      <button class="btn btn-ghost btn-xs" id="btn-discovery-batch" aria-pressed="${ui.batchMode}">${ui.batchMode ? '退出批量管理' : '批量管理'}</button>
-    </div>
-  </div>` : '';
+  host.innerHTML = '';
 
   if (ui.layout === 'list') {
     host.insertAdjacentHTML('beforeend', `<div class="list-view anim-in${isDiscovery ? ' discovery-list' : ''}">${visible.map(s => {
       if (s.series) return renderDiscoverySeries(s, true);
       const saved = isSaved(s.id), selected = ui.selectedIds.has(s.id);
-      return `<div class="list-row ${selected ? 'selected-card' : ''}" data-row-id="${esc(s.id)}">
+      const purpose = esc(skillDisplayPurpose(s) || '用途待确认，可查看原文。');
+      return `<div class="list-row${isDiscovery ? ' discovery-card-row' : ''}${selected ? ' selected-card' : ''}" data-row-id="${esc(s.id)}">
         <div class="list-name">
           ${ui.batchMode ? `<input type="checkbox" class="batch-cb" data-batch-id="${esc(s.id)}" aria-label="选择 ${esc(s.name)}" ${selected ? 'checked' : ''}>` : ''}
           <div class="card-heading"><strong>${esc(skillDisplayTitle(s))}</strong><span class="skill-original" title="${esc(s.name)}">${esc(s.name)}</span></div>
           ${renderGhStarPill(s)}
         </div>
-        <div class="list-desc">${esc(skillDisplayPurpose(s) || '用途待确认，可查看原文。')}${renderSkillPrompt(s)}</div>
+        <div class="list-desc">${isDiscovery ? `<p class="card-desc" title="${purpose}">${purpose}</p>` : purpose}${renderSkillPrompt(s)}</div>
         <div class="list-badges">${preferredSkillMark(s)}</div>
         <div class="list-ops">
           <button class="star-btn ${saved ? 'saved' : ''}" data-save="${esc(s.id)}" aria-label="${saved ? '取消收藏' : '收藏'}" aria-pressed="${saved}">${saved ? ICONS.starFill : ICONS.star}</button>
           <button class="btn btn-ghost btn-xs" data-open-inspector="${esc(s.id)}">详情</button>
-          <button class="btn btn-ghost btn-xs" data-copy-prompt="${esc(s.id)}">复制给 AI</button>
+          <button class="btn btn-xs ${isDiscovery ? 'discovery-card-copy' : 'btn-ghost'}" data-copy-prompt="${esc(s.id)}">复制给 AI</button>
         </div>
       </div>`;
     }).join('')}</div>`);
   } else {
     host.insertAdjacentHTML('beforeend', `<div class="grid">${visible.map((skill, index) =>
-      skill.series ? renderDiscoverySeries(skill) : renderSkillCard(skill, index, {batch:ui.batchMode})).join('')}</div>`);
+      skill.series ? renderDiscoverySeries(skill) : renderSkillCard(skill, index, {batch:ui.batchMode, discovery:isDiscovery})).join('')}</div>`);
   }
 
   if (remaining > 0) {
@@ -2938,7 +3152,7 @@ function updateBatchBar() {
 
 // Cursor Spotlight Effect on Cards
 document.addEventListener('pointermove', e => {
-  const card = e.target.closest?.('.card');
+  const card = e.target.closest?.('.card:not(.discovery-card)');
   if (!card) return;
   const r = card.getBoundingClientRect();
   card.style.setProperty('--mx', (e.clientX - r.left) + 'px');
@@ -3562,14 +3776,23 @@ document.addEventListener('click', e => {
   const radarTab = t.closest('[data-radartab]'); if (radarTab) { ui.radarTab = radarTab.dataset.radartab; render(); document.querySelector('[data-radartab][aria-pressed="true"]')?.focus({preventScroll:true}); return; }
   const libTab = t.closest('[data-libtab]'); if (libTab) { ui.libTab = libTab.dataset.libtab; ui.category = ''; ui.subcategory = ''; render(); return; }
 
-  const discoveryChoice = t.closest('#discovery-filters button');
+  const discoveryToggle = t.closest('#discovery-filter-toggle');
+  if (discoveryToggle) {
+    ui.discoveryFiltersOpen = !ui.discoveryFiltersOpen;
+    discoveryToggle.setAttribute('aria-expanded', ui.discoveryFiltersOpen);
+    document.getElementById('discovery-advanced').hidden = !ui.discoveryFiltersOpen;
+    return;
+  }
+  const discoveryChoice = t.closest('#discovery-filters :is([data-purpose], [data-industry], [data-step])');
   if (discoveryChoice) {
     const key = Object.keys(discoveryChoice.dataset)[0];
+    const choiceGroup = discoveryChoice.closest('.discovery-advanced') ? '#discovery-advanced' : '.discovery-quick-choices';
     ui[key] = discoveryChoice.dataset[key];
     if (key === 'purpose') ui.step = '';
     ui.pageLimit = 60;
     render();
-    document.querySelector(`#discovery-filters [data-${key}][aria-pressed="true"]`)?.focus({preventScroll:true});
+    const selected = document.querySelector(`${choiceGroup} [data-${key}][aria-pressed="true"]`);
+    (selected || document.getElementById('discovery-filter-toggle')).focus({preventScroll:true});
     return;
   }
 
@@ -3591,7 +3814,13 @@ document.addEventListener('click', e => {
     ui.suiteFocus = '';
     render(); return;
   }
-  const layoutBtn = t.closest('[data-layout]'); if (layoutBtn) { ui.layout = layoutBtn.dataset.layout; render(); return; }
+  const layoutBtn = t.closest('[data-layout]');
+  if (layoutBtn) {
+    ui.layout = layoutBtn.dataset.layout;
+    render();
+    if (ui.view === 'explore') document.querySelector('#header-controls [data-layout][aria-pressed="true"]')?.focus({preventScroll:true});
+    return;
+  }
   const catBtn = t.closest('[data-cat]'); if (catBtn) { ui.category = catBtn.dataset.cat; ui.subcategory = ''; ui.suiteFocus = ''; ui.pageLimit = 60; render(); return; }
   const subBtn = t.closest('[data-sub]'); if (subBtn) { ui.subcategory = subBtn.dataset.sub; ui.pageLimit = 60; render(); return; }
   const jumpCat = t.closest('[data-jump-cat]'); if (jumpCat) { openDiscovery('', jumpCat.dataset.jumpCat); return; }
@@ -3611,6 +3840,7 @@ document.addEventListener('click', e => {
   }
   if (t.id === 'btn-exit-suite') { ui.view = ui.suiteBack; ui.suiteFocus = ''; ui.pageLimit = 60; render(); return; }
   if (t.id === 'btn-reset' || t.id === 'btn-empty-reset' || t.id === 'btn-discovery-reset') {
+    if (t.id === 'btn-discovery-reset') ui.foldSuites = true;
     resetFilters(); render(); searchInput.focus({preventScroll:true}); return;
   }
   if (t.id === 'btn-batch-mode' || t.id === 'btn-discovery-batch') {
@@ -3693,7 +3923,12 @@ function applySearchInput() {
 }
 searchInput.addEventListener('input', event => { if (!event.isComposing) applySearchInput(); });
 searchInput.addEventListener('compositionend', applySearchInput);
-searchClear.addEventListener('click', () => { searchInput.value = ''; ui.searchDirection=''; ui.query = ''; ui.pageLimit = 60; searchClear.classList.remove('show'); render(); });
+searchClear.addEventListener('click', () => {
+  searchInput.value = ''; ui.searchDirection = ''; ui.query = ''; ui.pageLimit = 60;
+  searchClear.classList.remove('show');
+  render();
+  if (ui.view === 'explore') searchInput.focus({preventScroll:true});
+});
 document.getElementById('discovery-filters').addEventListener('change', event => {
   const {id, checked} = event.target;
   if (id === 'discovery-curated') {
