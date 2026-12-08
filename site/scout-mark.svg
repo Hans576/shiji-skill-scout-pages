@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="base" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#273253"/><stop offset="1" stop-color="#0b1226"/></linearGradient>
+    <linearGradient id="rim" x2="1" y2="1"><stop stop-color="#8998ef"/><stop offset=".55" stop-color="#414b7f"/><stop offset="1" stop-color="#5cc8cc"/></linearGradient>
+    <linearGradient id="blade" x2="1" y2="1"><stop stop-color="#f4f6ff"/><stop offset=".44" stop-color="#b3baff"/><stop offset="1" stop-color="#61f4dc"/></linearGradient>
+  </defs>
+  <rect x=".75" y=".75" width="46.5" height="46.5" rx="13" fill="url(#base)" stroke="url(#rim)" stroke-width="1.5"/>
+  <circle cx="24" cy="24" r="14" fill="none" stroke="#aabafe" stroke-opacity=".26" />
+  <path d="M10 24h3m22 0h3M24 10v3m0 22v3" stroke="#b0c7ff" stroke-opacity=".68" stroke-linecap="round" />
+  <path d="m34.5 12.2-6 16.1-15.2 7.5 6-16.1Z" fill="url(#blade)" stroke="#e6f0ff" stroke-width=".65" stroke-linejoin="round" />
+  <path d="m34.5 12.2-10.6 11.9-10.6 11.7 15.2-7.5Z" fill="#71e7d8" fill-opacity=".76" />
+  <path d="m13.3 35.8 6-16.1 4.6 4.4Z" fill="#777dd8"/>
+  <circle cx="24" cy="24" r="2.1" fill="#12223e" stroke="#ddf5ff" stroke-width=".85" />
+  <circle cx="36.7" cy="33" r="1.45" fill="#7cf3d9" />
+</svg>

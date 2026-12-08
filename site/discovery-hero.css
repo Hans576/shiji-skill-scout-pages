@@ -9,34 +9,29 @@
   padding: 28px 32px;
   margin-bottom: 14px;
   overflow: hidden;
-  border: 1px solid #40345e;
+  border: 1px solid #46416b;
   border-radius: 17px;
-  background: #1a1232;
+  background: radial-gradient(ellipse at 80% 46%, #23385a 0, #201b46 35%, transparent 68%),
+    linear-gradient(106deg, #1b1534 22%, #18152e 69%, #11182d);
   color: #fbf5e9;
 }
 
 .discovery-hero-art {
   position: absolute;
   z-index: -1;
-  inset: 0 0 0 auto;
-  width: min(510px, 50%);
+  inset: 0;
   pointer-events: none;
-  background: url('./discovery-compass.webp') center right / cover no-repeat;
-  mask-image: linear-gradient(to right, transparent, #000 24%);
+  mask-image: linear-gradient(90deg, transparent, #000 64%);
 }
 
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .discovery-hero-art::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-    background: radial-gradient(circle 115px at var(--hero-x, 75%) var(--hero-y, 46%), #8e82ff66, transparent);
-    mix-blend-mode: screen;
-    transition: opacity 200ms ease;
-  }
+.discovery-hero-art:not(.is-rendered) {
+  background: url('./discovery-compass.webp') center right / auto 100% no-repeat;
+}
 
-  .discovery-search-shell.hero-lit .discovery-hero-art::after { opacity: 1; }
+.discovery-hero-art canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .is-discovery .discovery-search-content { width: min(585px, 61%); min-width: 0; }
@@ -79,7 +74,12 @@
   .is-discovery .discovery-search-shell { min-height: 133px; padding: 20px 15px; border-radius: 13px; }
   .is-discovery .discovery-search-content { width: 100%; }
   .discovery-hero-title { margin-bottom: 11px; font-size: 29px; }
-  .discovery-hero-art { opacity: .45; width: 60%; }
+  .discovery-hero-art { opacity: .56; }
   .discovery-hero-submit { min-width: 55px; font-size: 14px; }
   #filter-region.is-discovery .discovery-search-shell #search-input { padding-inline: 35px 44px; font-size: 13px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar .brand-logo { transition: none; }
+  .sidebar .brand:hover .brand-logo { transform: none; }
 }

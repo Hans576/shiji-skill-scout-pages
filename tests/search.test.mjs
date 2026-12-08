@@ -20,7 +20,7 @@ for (const path of ['skill-card-copy.js','skill-labels.js']) vm.runInContext(rea
 const start = html.indexOf('// Offline search for the local catalog.');
 assert.ok(start >= 0, 'Find the search script used by the discovery page');
 vm.runInContext(html.slice(start,html.indexOf('</script>',start)),context,{filename:'index.html'});
-const {rank,directions,inDirection} = context.ScoutSearch;
+const {rank,directions,inDirection,needsClarification} = context.ScoutSearch;
 
 test('ranks skills by requested task and output in everyday Chinese', () => {
   const examples = [
@@ -49,4 +49,29 @@ test('ambiguous searches offer directions with real matches', () => {
   }
   assert.equal(rank(catalog,'我这个东西想弄得更好').length,0);
   assert.equal(rank(catalog,'此技能名不存在xyzzzzq').length,0);
+});
+
+test('ranks the same capability first across colloquial paraphrases', () => {
+  const examples = [
+    [/^pdf$/, ['纸质资料扫成电子版以后，想要能选中字还能查找里面内容','相机拍的纸质合同想做成能全文检索的文件，能把字抽出来吗']],
+    [/^xlsx$/, ['三个店各发了一份订单表，帮我拼成一张表，订单号重复的只留一条','一堆 CSV 叠到一起，同个编号不保留第二次，最后做个工作簿']],
+    [/^docx$/, ['改完这份文档要让同事逐条接受或拒绝修改，最后还得是可编辑的 Word','Word 用审阅模式把我的改动标红，方便对方核对']],
+    [/^(?:text-to-speech|azure-text-to-speech)$/, ['我已经写好了台词，想自动读出来给短片做解说，不需要自己录','给现成脚本文字做个语音版，导出之后我自己发']],
+    [/^changelog-generator$/, ['把最近提交的代码改动理一理，告诉用户这个版本新增了啥、修了啥','有没有按代码提交自动写每周发布公告的']]
+  ];
+  for (const [expected,queries] of examples) for (const query of queries) {
+    assert.match(rank(catalog,query)[0]?.name || '',expected,query);
+  }
+});
+
+test('recognizes broad video, document and spreadsheet requests before choosing a direction', () => {
+  for (const [query,expected] of [['我想处理下文档','Word 编辑与修订'],['我想搞点视频方面的东西','视频剪辑'],['我想弄个表','清理与合并表格']]) {
+    const results = rank(catalog,query);
+    const choices = directions(results,query);
+    const choice = choices.find(item=>item.label===expected);
+    assert.ok(choice?.count && choices.length >= 2,query);
+    assert.equal(results.filter(skill=>inDirection(skill,choice.id)).length,choice.count);
+  }
+  assert.equal(needsClarification('我想找个工具帮个忙！'),true);
+  assert.equal(needsClarification('pkvz049tz782不存在'),false);
 });

@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>拾技 · Skill Scout — AI 技能发现与个人工作台</title>
   <link rel="stylesheet" href="./workflows.css?v=2">
-  <link rel="stylesheet" href="./discovery-hero.css">
+  <link rel="stylesheet" href="./discovery-hero.css?v=2">
+  <link rel="icon" href="./scout-mark.svg" type="image/svg+xml">
+  <script src="./discovery-particles.js?v=1" defer></script>
   <style>
     :root {
       --bg: #F4F3EF;
@@ -915,27 +917,7 @@
     <div class="brand-bar">
       <div class="brand" data-view="explore">
         <!-- Bespoke SVG Brand Emblem: 拾技 Faceted Prism Compass -->
-        <div class="brand-logo" aria-hidden="true">
-          <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
-            <defs>
-              <linearGradient id="sg-bg" x1="2" y1="2" x2="34" y2="34" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#312E81"/>
-                <stop offset="0.52" stop-color="#4F46E5"/>
-                <stop offset="1" stop-color="#0EA5E9"/>
-              </linearGradient>
-              <linearGradient id="sg-gem" x1="10" y1="8" x2="26" y2="28" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#FFFFFF"/>
-                <stop offset="1" stop-color="#C7D2FE"/>
-              </linearGradient>
-            </defs>
-            <rect width="36" height="36" rx="10.5" fill="url(#sg-bg)"/>
-            <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="9.75" stroke="white" stroke-opacity="0.22" stroke-width="1.2"/>
-            <path d="M18 6.8L21.3 14.7L29.2 18L21.3 21.3L18 29.2L14.7 21.3L6.8 18L14.7 14.7L18 6.8Z" fill="url(#sg-gem)"/>
-            <path d="M18 6.8 18 18 21.3 14.7ZM29.2 18 18 18 21.3 21.3ZM18 29.2 18 18 14.7 21.3ZM6.8 18 18 18 14.7 14.7Z" fill="#A5C8FF" opacity=".9"/>
-            <path d="M18 7.5 20.9 14.9 28.5 18 20.9 21.1 18 28.5 15.1 21.1 7.5 18 15.1 14.9Z" fill="none" stroke="white" stroke-opacity=".78" stroke-width=".65"/>
-            <circle cx="18" cy="18" r="2.35" fill="#312E81"/>
-          </svg>
-        </div>
+        <img class="brand-logo" src="./scout-mark.svg" width="36" height="36" alt="">
         <div class="brand-text">
           <div class="brand-name-row">
             <h1>拾技</h1>
@@ -993,7 +975,7 @@
 
     <section id="filter-region">
       <div class="discovery-search-shell" id="discovery-search-shell">
-        <div class="discovery-hero-art discovery-hero-only" aria-hidden="true"></div>
+        <div class="discovery-hero-art discovery-hero-only" aria-hidden="true"><canvas></canvas></div>
         <div class="discovery-search-content">
           <h2 class="discovery-hero-title discovery-hero-only">今天想做什么？</h2>
           <div class="search-bar-wrap">
@@ -1380,6 +1362,22 @@
     .replace(/(?:相关的?(?:skill|工具)|的?(?:skill|工具|技能)|相关|方面|一下|吧|吗|呢|的)+$/,'').trim();
   // Curated associations match both intent and evidence in the candidate itself.
   const tasks = [
+    { id:'scan-text', request:[/扫描|扫(?:成|描|出来|给)|纸质|(?:手机|相机)拍|照片.{0,8}pdf|pdf.{0,12}照片|ocr/,
+        /识别|ocr|分辨.{0,8}字|选.{0,3}字|框不住字|(?:抠|抽|提取).{0,5}(?:字|文本)|字.{0,5}(?:抠|抽)|(?:文字|字).{0,10}(?:复制|查找|搜索|检索)|转.{0,5}(?:文字|文本)|(?:可|全文)(?:搜索|检索)/],
+      evidence:/\bocr\b|扫描.{0,10}(?:识别|文字)|识别.{0,10}(?:扫描|图像文字)|图片转(?:文字|文本)/, names:['pdf'] },
+    { id:'sheet-cleanup', request:[/excel|xlsx|csv|工作簿|工作表|表格|订单表|销售表|电子表|合.{0,5}一张表|拼.{0,5}一张表/,
+        /去重|重复.{0,8}(?:去掉|留一|删除|只留)|(?:同个|同一|相同).{0,8}(?:编号|订单号|记录).{0,10}(?:留|删)|合并|汇总|合到|[拼叠].{0,6}(?:一起|一张|一份)|归.{0,5}一份|清洗|清理/],
+      evidence:/\b(?:xlsx|spreadsheet)\b|(?:excel|表格|工作簿).{0,18}(?:清理|清洗|合并|汇总|去重)|(?:清理|清洗|合并|汇总|去重).{0,12}(?:表格|工作表|数据)/, names:['xlsx'] },
+    { id:'word-revisions', request:[/\bword\b|\bdocx\b|合同|文档/,
+        /修订|批注|留痕|审阅模式|(?:接受|拒绝).{0,14}(?:改动|修改|修订)|改了.{0,6}(?:哪|什么)|(?:改动|修改).{0,8}(?:留|标红|看)|tracked changes?/],
+      evidence:/\bdocx\b|(?:word|文档|合同).{0,18}(?:批注|修订)|track(?:ed)? changes|修订记录/, names:['docx'] },
+    { id:'script-to-speech', request:[/文案|文字|文本|稿[子件]|台词|脚本|朗读|text to speech|tts/,
+        /配音|旁白|解说音频|语音(?:合成|版)|声音文件|音频文件|不想自己念|念.{0,6}(?:给|出来)|(?:自动|ai).{0,5}(?:读|念)|text to speech|tts/],
+      evidence:/text to speech|voiceover|旁白.{0,12}(?:生成|合成)|(?:音频|语音|旁白).{0,8}(?:合成|合成为)|(?:合成|生成|文案).{0,12}(?:语音|旁白|配音)|给文案配音/,
+      names:['text-to-speech','azure-text-to-speech','voicestudio'] },
+    { id:'release-notes', request:[/\bgit\b|提交|改动记录|变更记录|commits?|发版|版本更新|更新日志/,
+        /更新日志|发布(?:说明|公告)|版本.{0,14}(?:说明|公告|新增|修了)|(?:新增|新功能).{0,14}(?:修复|修了)|changelog|release notes/],
+      evidence:/changelog|release notes|更新日志|发布说明/, names:['changelog-generator','changelog-gen'] },
     { id:'reference-video', request: /(?:视频|短片|分镜|镜头|video).*(?:反推|拆解|还原|逆推|怎么生成|仿拍|复刻|reverse.?prompt)|(?:反推|逆推|逆向|仿拍|复刻|还原).*(?:参考片|参考视频|视频|短片|镜头)|video to prompt|video prompt reverse|(?:参考视频|参考片|看完视频|已有的视频|这段视频|现成的视频).*(?:提示词|prompt)|(?:提取|推测|倒推|推断|识别|拆解|分析|还原).{0,10}(?:视频|短片|镜头).{0,12}(?:提示词|提示语|prompt)|(?:视频|短片|镜头).{0,8}(?:转成|转为|转|提取|抽取|倒推|推断).{0,4}(?:提示词|提示语|prompt)/,
       evidence: /video prompt reverse|video to prompt|reverse (?:video )?prompt|参考视频.{0,24}(?:反推|拆解|还原|抽取|风格模板)|(?:反推|还原|重建).{0,12}(?:提示词|镜头规格)|(?:仿拍|复刻).{0,8}(?:分镜|视频风格)/,
       names:['video-prompt-reverse','video-to-prompt'], sources:['novoads/agent-skills/analyze-video'] },
@@ -1441,6 +1439,17 @@
     '画板': ['飞书画板','流程图与思维导图','设计画板','笔记画布'],
     'web-visual': ['网页界面','写页面代码','动画与交互','配色与品牌']
   };
+  const broadTopics = [
+    [/^(?:文件|办公)?文档$/, ['Word 编辑与修订','PDF 与扫描件','在线文档协作']],
+    [/^(?:短)?视频$/, ['视频剪辑','字幕与配音','AI 生成视频','拆解参考视频']],
+    [/^(?:表|表格|电子表格|工作簿|excel)$/, ['清理与合并表格','制作图表','多维表格']]
+  ];
+  const topicEvidence = {
+    'Word 编辑与修订': /\bdocx\b|\bword\b.{0,18}(?:文档|编辑|排版|修订)|文字文档.{0,18}(?:批注|修订)/,
+    'PDF 与扫描件': /\bpdf\b|\bocr\b|扫描.{0,8}(?:识别|文字)/,
+    '清理与合并表格': /\bxlsx\b|(?:表格|excel|工作簿).{0,16}(?:清理|清洗|去重|汇总|合并)|(?:清理|清洗|合并).{0,10}(?:表格|工作表)/,
+    '多维表格': /多维表|\blark base\b|\bairtable\b/
+  };
   const directionCategories = {
     '网页界面': /网页\/App界面与UX评审|组件库与设计系统|无障碍与界面可用性/,
     '数据库设计': /数据库、SQL与存储|数据库与数据建模/,
@@ -1452,7 +1461,13 @@
     '设计画板': /Figma设计与代码还原|海报、图标与平面排版|插画与封面/,
     '笔记画布': /知识库与笔记整理/,
     '写页面代码': /前端框架与网页动效/,
-    '配色与品牌': /品牌规范与视觉风格/
+    '配色与品牌': /品牌规范与视觉风格/,
+    '在线文档协作': /文字文档与协同编辑/,
+    '视频剪辑': /口播剪辑与视频动效/,
+    '字幕与配音': /AI配音与自动字幕/,
+    'AI 生成视频': /AI视频提示词与生成/,
+    '拆解参考视频': /视频拆镜与提示词反推/,
+    '制作图表': /交互图表与数据可视化|做PPT与数据图表/
   };
   const recordCache = new WeakMap();
   function identity(url) {
@@ -1533,11 +1548,14 @@
     const phraseQ=phrase(q), direct=identity(q), unframed=trimFrame(q);
     const broad=/^(?:建模|模型|models?|modeling|modelling)$/.test(unframed);
     const model=broad?null:modelSpecific.find(([re])=>re.test(phraseQ));
+    const topicText = unframed.replace(/^(?:(?:弄|搞|处理|整理)(?:一下|下|一个|个|一点|点)?\s*)+/, '')
+      .replace(/(?:方面|相关)(?:的)?(?:东西|工具|skill)?$/, '');
+    const topic = broadTopics.find(([pattern])=>pattern.test(topicText))?.[1];
     const task=tasks.find(x=>[].concat(x.request).every(pattern=>pattern.test(phraseQ)));
     const terms = direct ? [] : [...new Set(queryParts(phrase(unframed)))].filter(t=>t&&!stop.has(t)&&!framing.has(t)&&
       (t.length>1||/^[cr]$/.test(t))).slice(0,24);
     const termsWithAliases=terms.map(t=>({t,words:equivalents.get(t) || [t],known:equivalents.has(t),generic:generic.has(t),platform:platforms.has(t)}));
-    const plan={q,text:phraseQ,direct,terms:termsWithAliases,broad,model:model?.[1]||'',task,rawHan:hasHan(q),unframed:phrase(unframed),
+    const plan={q,text:phraseQ,direct,terms:termsWithAliases,broad,topic,model:model?.[1]||'',task,rawHan:hasHan(q),unframed:phrase(unframed),
       broadAction:/^(?:设计|自动化|分析|design|automation|analysis)$/.test(phrase(unframed))};
     if(plans.size>=64) plans.delete(plans.keys().next().value);
     plans.set(q,plan);return plan;
@@ -1643,14 +1661,15 @@
     const rows = skills.map(skill=>{
       const doc = documentFor(skill);
       const exact = exactScore(doc,plan);
-      return {skill,doc,exact,values:!plan.direct&&!exact ? termValues(doc,plan) : []};
+      return {skill,doc,exact,values:!plan.direct&&!plan.topic&&!exact ? termValues(doc,plan) : []};
     });
     const frequencies = new Uint32Array(plan.terms.length);
     // Relative rarity is derived from the actual listing, including uncatalogued
     // task wording. Generic terms cannot establish relevance on their own.
     for(const {values} of rows) values.forEach((value,index)=>{ if (value >= 3.9) frequencies[index]++; });
     const size = rows.length || 1;
-    return rows.map(({skill,doc,exact,values})=>({skill,value:plan.q ? exact || (!plan.direct ? scoreEvidence(doc,plan,values,frequencies,size) : 0) : 1}));
+    return rows.map(({skill,doc,exact,values})=>({skill,value:plan.q ? exact || (plan.topic ?
+      Number(plan.topic.some(label=>matchesTopic(skill,label))) * 80 : !plan.direct ? scoreEvidence(doc,plan,values,frequencies,size) : 0) : 1}));
   }
   function score(skill,query){ return rankScored([skill],compile(query))[0].value; }
   function rank(skills,query){
@@ -1669,19 +1688,23 @@
       return Boolean(matcher&&matcher.test(documentFor(skill).broadEvidence));
     }
     if(id.startsWith('topic:')){
-      return Boolean(directionCategories[id.slice(6)]?.test(skill.subcategoryV2));
+      return matchesTopic(skill,id.slice(6));
     }
     return id==='sub:'+skill.categoryV2+' / '+skill.subcategoryV2;
+  }
+  function matchesTopic(skill,label){
+    return Boolean(directionCategories[label]?.test(skill.subcategoryV2) || topicEvidence[label]?.test(documentFor(skill).evidence));
   }
   function directions(matched,query){
     const p=compile(query);
     if(!p.q||p.direct||p.model||!p.unframed) return [];
     if(p.broad) return Object.keys(modelEvidence).map(label=>({id:'model:'+label,label,count:matched.filter(s=>inDirection(s,'model:'+label)).length})).filter(c=>c.count);
+    if(p.topic) return matchedTopics(matched,p.topic);
     if(matched.length<4 || matched.slice(0,3).some(s=>exactScore(documentFor(s),p)>=240)) return [];
     if(p.task && p.task.id !== 'web-visual') return [];
     const labels = openDirections[p.unframed] || openDirections[p.task?.id];
     if (labels) {
-      const topics = labels.map(label=>({id:'topic:'+label,label,count:matched.filter(s=>inDirection(s,'topic:'+label)).length})).filter(item=>item.count);
+      const topics = matchedTopics(matched,labels);
       if (topics.length>1) return topics;
     }
     const groups=new Map();
@@ -1700,7 +1723,13 @@
     return ranked.filter(item=>item.near>=Math.min(2,ranked[1].near)).slice(0,5)
       .map(({id,label,count})=>({id,label,count}));
   }
-  globalThis.ScoutSearch=Object.freeze({rank,score,directions,inDirection});
+  function matchedTopics(skills,labels){
+    return labels.map(label=>({id:'topic:'+label,label,count:skills.filter(skill=>matchesTopic(skill,label)).length})).filter(item=>item.count);
+  }
+  function needsClarification(query){
+    return /^(?:我(?:想|要|需要)?|想|请|给我|能不能|有没有|帮我|帮忙|帮个忙|找个|找点|找|一个|个|工具|技能|skill|做个|弄|搞|处理|事情|事|这个|东西|一下|得|更好|好用|用点)+$/.test(phrase(query).replace(/\s+/g,''));
+  }
+  globalThis.ScoutSearch=Object.freeze({rank,score,directions,inDirection,needsClarification});
 })();
 
 </script>
@@ -3336,11 +3365,15 @@ function render(skipStarRefresh = false) {
     const empty = isRanking && !rankingRows.length
       ? (ui.radarTab === 'rising' ? '暂无达到涨星标准的 Skill' : '暂无可核对星数的 Skill')
       : hasOtherMatches ? '当前筛选无匹配' : '没有匹配的 Skill';
+    const needsDirection = isDiscovery && !isRanking && !hasOtherMatches && ScoutSearch.needsClarification(ui.query);
+    const clarifyChoices = needsDirection ? [['文档','整理文档'],['表格','处理表格'],['视频','制作视频'],['设计','做设计'],['自动化','做自动化']]
+      .map(([query,label])=>`<button type="button" class="cat-pill" data-search-clarify="${query}">${label}</button>`).join(' ') : '';
     const discoveryEmptyHelp = hasOtherMatches
       ? `<p>全部用途里有 ${hasOtherMatches.toLocaleString('zh-CN')} 个相关 Skill。</p><button class="btn btn-secondary" id="btn-discovery-widen">查看全部匹配</button>`
+      : needsDirection ? `<p>先选一个方向，或者补充你想做什么。</p><div class="col-pill-grid" role="group" aria-label="选择任务方向">${clarifyChoices}</div>`
       : ui.query ? '<p>可以补充要处理的材料、想要的成品或使用的平台。</p>' : '<p>试试调整筛选条件。</p>';
     host.innerHTML = `<div class="empty-state anim-in">
-      <h3>${isLibraryView && !scoped.length ? '暂无 Skill' : empty}</h3>
+      <h3>${isLibraryView && !scoped.length ? '暂无 Skill' : needsDirection ? '你想解决什么？' : empty}</h3>
       ${isDiscovery ? (!isRanking || rankingRows.length ? discoveryEmptyHelp : '') : `<button class="btn btn-secondary" id="btn-empty-reset" ${isLibraryView && !scoped.length ? 'hidden' : ''}>清除筛选</button>`}
       ${isLibraryView && !scoped.length ? '<button class="btn btn-secondary" data-view="explore">前往发现 Skill</button>' : ''}
     </div>`;
@@ -4037,6 +4070,14 @@ document.addEventListener('click', e => {
     return;
   }
 
+  const clarify = t.closest('[data-search-clarify]');
+  if (clarify) {
+    resetFilters();
+    searchInput.value = clarify.dataset.searchClarify;
+    applySearchInput();
+    searchInput.focus();
+    return;
+  }
   const direction=t.closest('[data-direction]');
   if(direction) {
     ui.searchDirection=direction.dataset.direction; ui.category=''; ui.subcategory=''; ui.pageLimit=60;
@@ -4334,29 +4375,6 @@ searchInput.addEventListener('keydown', event => {
   if (ui.view !== 'explore' || event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   applySearchInput();
-});
-
-const hero = document.getElementById('discovery-search-shell');
-const heroArt = hero.querySelector('.discovery-hero-art');
-const heroMotion = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
-let heroPointer, heroFrame = 0;
-hero.addEventListener('pointermove', event => {
-  if (!heroMotion.matches || ui.view !== 'explore' || event.pointerType === 'touch') return;
-  heroPointer = event;
-  if (heroFrame) return;
-  heroFrame = requestAnimationFrame(() => {
-    heroFrame = 0;
-    const rect = heroArt.getBoundingClientRect();
-    const x = heroPointer.clientX - rect.left, y = heroPointer.clientY - rect.top;
-    hero.classList.toggle('hero-lit', x >= 0 && x <= rect.width && y >= 0 && y <= rect.height);
-    heroArt.style.setProperty('--hero-x', `${x}px`);
-    heroArt.style.setProperty('--hero-y', `${y}px`);
-  });
-});
-hero.addEventListener('pointerleave', () => {
-  cancelAnimationFrame(heroFrame);
-  heroFrame = 0;
-  hero.classList.remove('hero-lit');
 });
 
 ScoutWorkshop.init({
