@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>拾技 · Skill Scout — AI 技能发现与个人工作台</title>
-  <link rel="stylesheet" href="./workflows.css?v=1">
+  <link rel="stylesheet" href="./workflows.css?v=2">
+  <link rel="stylesheet" href="./discovery-hero.css">
   <style>
     :root {
       --bg: #F4F3EF;
@@ -475,7 +476,7 @@
       display: grid; place-items: center; transition: all 0.16s var(--ease-spring);
     }
     .star-btn:hover { border-color: var(--amber); color: var(--amber); transform: scale(1.08); }
-    .star-btn.saved { background: var(--amber-soft); border-color: var(--amber-border); color: var(--amber); }
+    .star-btn.saved { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary); }
 
     .card-desc {
       margin: 0; font-size: 13px; color: var(--text-secondary); position: relative; z-index: 1;
@@ -682,6 +683,7 @@
       transition: transform 0.25s var(--ease-spring); font-size: 13px; font-weight: 550;
     }
     .batch-bar.show { transform: translateX(-50%) translateY(0); }
+    .batch-bar:not(.show) { visibility: hidden; pointer-events: none; }
 
     dialog.modal {
       border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 0;
@@ -885,6 +887,8 @@
     #filter-region.is-discovery .discovery-count {font-weight:650}
     #filter-region.is-discovery .discovery-results .banner-actions {gap:4px 8px}
     #filter-region.is-discovery .discovery-results :is(#sort-select,.btn) {min-height:34px}
+    .library-storage {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin:0 0 14px;}
+    .library-storage p {margin:0;color:var(--text-secondary);font-size:12px;}
     @media (max-width:600px) {
       #filter-region.is-discovery #search-input {padding-inline:36px 50px}
       #filter-region.is-discovery .discovery-quick-choices {gap:4px}
@@ -892,6 +896,35 @@
       #filter-region.is-discovery .discovery-filter-toggle {padding-inline:7px}
       #filter-region.is-discovery .discovery-filter-toggle .ic {width:13px;height:13px}
       #filter-region.is-discovery :is(.discovery-filter-toggle,.cat-pill) {min-height:38px}
+    }
+    /* The three discovery views share the search, filters and result grid. */
+    #discovery-nav {margin-bottom:12px}
+    #discovery-nav[hidden], #discovery-manual[hidden] {display:none}
+    .discovery-nav-row, .discovery-nav-actions, .discovery-rank-context, .discovery-search-context {
+      display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;
+    }
+    .discovery-nav-row, .discovery-rank-context {justify-content:space-between}
+    .discovery-nav-row .seg-group {max-width:100%}
+    .discovery-nav-row .seg-btn {min-height:34px;white-space:nowrap}
+    .discovery-rank-context, .discovery-search-context, .discovery-feedback {
+      margin:6px 0 0;color:var(--text-secondary);font-size:12px;
+    }
+    #discovery-nav .radar-status {
+      display:flex;flex-wrap:wrap;gap:2px 8px;margin:5px 0 0;
+    }
+    .discovery-manual-status {display:flex;flex-wrap:wrap;gap:6px 12px;padding:10px 0;color:var(--text-secondary);font-size:12px}
+    .discovery-manual-status strong {color:var(--text)}
+    #discovery-manual:not([hidden]) {margin-top:8px;padding:0 10px 10px;border:1px solid var(--border);border-radius:var(--radius)}
+    .discovery-card-evidence {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+    .discovery-card-evidence:empty {display:none}
+    .rank-related {font-size:12px;color:var(--text-secondary);}
+    .rank-related summary {width:fit-content;cursor:pointer;color:var(--primary);}
+    .rank-related ul {display:grid;gap:4px;margin:6px 0 0;padding:0;list-style:none;}
+    .rank-related button {max-width:100%;text-align:left;white-space:normal;}
+    @media (max-width:350px) { #nav-discover .nav-count {display:none;} }
+    #nav-discover {grid-template-columns:repeat(2,minmax(0,1fr))}
+    @media (max-width:600px) {
+      .discovery-nav-row .seg-btn {padding-inline:7px}
     }
 </style>
 </head>
@@ -971,10 +1004,6 @@
           <svg class="ic" style="width:13px;height:13px;" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7" rx="1"/><rect x="13" y="6" width="3" height="11" rx="1"/></svg>
           重复整理
         </button>
-        <button class="util-btn" id="btn-export" title="导出 JSON 备份">导出</button>
-        <label class="util-btn" style="margin:0;cursor:pointer;" title="从 JSON 恢复">
-          恢复<input type="file" id="input-import" accept=".json" hidden>
-        </label>
       </div>
     </div>
   </aside>
@@ -982,7 +1011,7 @@
   <main class="main">
     <header class="page-header">
       <div class="page-title-wrap">
-        <h2 id="view-title">发现广场</h2>
+        <h2 id="view-title">发现 Skill</h2>
       </div>
       <div class="header-controls" id="header-controls"></div>
     </header>
@@ -990,20 +1019,28 @@
     <div id="banner-host"></div>
 
     <section id="filter-region">
-      <div class="search-bar-wrap">
-        <div class="search-input-box">
-          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          <input id="search-input" type="search" aria-label="搜索 Skill" placeholder="搜索 Skill">
-          <button class="search-clear" id="search-clear">清空</button>
+      <div class="discovery-search-shell" id="discovery-search-shell">
+        <div class="discovery-hero-art discovery-hero-only" aria-hidden="true"></div>
+        <div class="discovery-search-content">
+          <h2 class="discovery-hero-title discovery-hero-only">今天想做什么？</h2>
+          <div class="search-bar-wrap">
+            <div class="search-input-box">
+              <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input id="search-input" type="search" aria-label="搜索 Skill" placeholder="搜索 Skill">
+              <button class="search-clear" id="search-clear">清空</button>
+            </div>
+            <select class="ctrl" id="sort-select" aria-label="排序方式">
+              <option value="recommend">默认排序</option>
+              <option value="stars">GitHub Stars 最高</option>
+              <option value="variants">多版本优先</option>
+              <option value="name">名称 A-Z</option>
+            </select>
+            <button type="button" class="discovery-hero-submit discovery-hero-only" id="btn-discovery-search">搜索</button>
+          </div>
         </div>
-        <select class="ctrl" id="sort-select" aria-label="排序方式">
-          <option value="recommend">默认排序</option>
-          <option value="stars">GitHub Stars 最高</option>
-          <option value="variants">多版本优先</option>
-          <option value="name">名称 A-Z</option>
-        </select>
       </div>
 
+      <div id="discovery-nav" hidden></div>
       <div id="search-directions" hidden></div>
       <div class="discovery-filters" id="discovery-filters" hidden></div>
       <div class="cat-strip" id="cat-strip"></div>
@@ -1041,7 +1078,8 @@
 </div>
 
 <div class="drawer-backdrop" id="drawer-backdrop"></div>
-<aside class="drawer" id="inspector-drawer" aria-hidden="true"></aside>
+<aside class="drawer" id="inspector-drawer" role="dialog" aria-labelledby="inspector-title" aria-hidden="true"></aside>
+<input type="file" id="input-import" accept=".json,application/json" hidden>
 
 <div class="batch-bar" id="batch-bar">
   <span id="batch-count">已选 0 项</span>
@@ -1531,7 +1569,7 @@
 <script src="./skill-card-copy.js?v=2"></script>
 <script src="./discovery.js?v=3"></script>
 <script src="./workflow-presets.js?v=1"></script>
-<script src="./workflows.js?v=1"></script>
+<script src="./workflows.js?v=2"></script>
 <script src="./live-github.js?v=1"></script>
 <script>
 const STORAGE_KEY = 'skill-scout.workbench.v3';
@@ -1562,8 +1600,7 @@ const ICONS = {
   layers: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg>',
   palette: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.56-2.5 5.56-5.55C21.97 6.01 17.46 2 12 2Z"/></svg>',
   bookmark: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>',
-  star: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
-  starFill: '<svg class="ic" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+  bookmarkFill: '<svg class="ic" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>',
   grid: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
   list: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>',
   refresh: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>'
@@ -1695,16 +1732,34 @@ function downloadJson(value,filename) {
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
+function routeFromHash() {
+  const hash = location.hash;
+  if (hash === '#workshop') return {view:'workshop'};
+  if (hash === '#library') return {view:'library'};
+  if (hash === '#analytics') return {view:'analytics'};
+  if (hash.startsWith('#suite/')) {
+    try {
+      const suiteFocus = decodeURIComponent(hash.slice(7));
+      if (Object.hasOwn(RAW_DATA.suites, suiteFocus)) return {view:'suites', suiteFocus};
+    } catch { /* Treat an invalid address as the discovery page. */ }
+  }
+  const radarTab = {'#radar':'top', '#explore-top':'top', '#explore-rising':'rising'}[hash] || 'all';
+  return {view:'explore', radarTab};
+}
+
 const ui = {
-  view: location.hash === '#explore' ? 'explore' : 'radar',
-  discoveryAll: false,
+  view: 'explore',
+  discoveryScope: 'auto',
   discoveryFiltersOpen: false,
   foldSuites: true,
   suiteBack: 'workshop',
   industry: '',
   purpose: '',
   step: '',
-  radarTab: 'top',
+  radarTab: 'all',
+  radarNiche: false,
+  radarManualOpen: false,
+  searchFromRanking: '',
   libTab: 'all',           // all | saved | private
   layout: 'grid',
   sort: 'recommend',
@@ -1719,7 +1774,8 @@ const ui = {
   batchMode: false,
   selectedIds: new Set(),
   inspectorId: null,
-  crawling: false
+  crawling: false,
+  ...routeFromHash()
 };
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1948,6 +2004,7 @@ function predictSkillMeta(name, desc, url = '') {
 }
 
 const publicCards = RAW_DATA.skills.map(skill => ({...skill, _kind:'catalog', _private:false, _note:''}));
+const publicCardIds = new Set(publicCards.map(skill => skill.id));
 function allSkills() {
   const pub = publicCards.map(skill => {
     const override = userState.manualOverrides[skill.id], note = userState.notes[skill.id];
@@ -2276,7 +2333,21 @@ function renderSkillTags(skill) {
     tags.map(tag => '<span class="badge b-cat">' + esc(tag) + '</span>').join('') + '</div>' : '';
 }
 
-function renderDiscoverySkillCard(skill, batch) {
+function discoveryRankingEvidence({rank, week, growth, candidate} = {}) {
+  if (rank) return `<span class="rank-num${rank <= 3 ? ` rank-${rank}` : ''}" aria-label="第 ${rank} 名">${rank}</span>`;
+  if (growth) return `<span class="weekly-growth">${esc(growth.label)} +${growth.count.toLocaleString('zh-CN')}</span>`;
+  if (week) return `<span class="weekly-growth" title="${esc(week.fromDate)} 至 ${esc(week.toDate)}（UTC）">近 7 日新增 +${week.added.toLocaleString('zh-CN')}</span>`;
+  return candidate ? '<span class="badge b-cat">待核实</span>' : '';
+}
+
+function renderRankRelated(related) {
+  if (!related?.length) return '';
+  return `<details class="rank-related"><summary>同仓库另有 ${related.length} 个 Skill</summary><ul>
+    ${related.map(skill=>`<li><button type="button" class="btn btn-ghost btn-xs" data-open-inspector="${esc(skill.id)}">${esc(skillDisplayTitle(skill))}</button></li>`).join('')}
+  </ul></details>`;
+}
+
+function renderDiscoverySkillCard(skill, batch, ranking) {
   const id = esc(skill.id), name = esc(skill.name), title = esc(skillDisplayTitle(skill));
   const saved = isSaved(skill.id), selected = batch && ui.selectedIds.has(skill.id);
   const purpose = esc(skillDisplayPurpose(skill) || '用途待确认，可查看原文。');
@@ -2289,11 +2360,12 @@ function renderDiscoverySkillCard(skill, batch) {
       </div>
       <div class="discovery-card-top-actions">
         ${renderGhStarPill(skill)}
-        <button class="star-btn ${saved ? 'saved' : ''}" data-save="${id}" aria-label="${saved ? '取消收藏' : '收藏'}" aria-pressed="${saved}">${saved ? ICONS.starFill : ICONS.star}</button>
+        <button class="star-btn ${saved ? 'saved' : ''}" data-save="${id}" aria-label="${saved ? '取消收藏' : '收藏'}" aria-pressed="${saved}">${saved ? ICONS.bookmarkFill : ICONS.bookmark}</button>
       </div>
     </div>
     <p class="card-desc" title="${purpose}">${purpose}</p>
-    ${preferredSkillMark(skill)}
+    <div class="discovery-card-evidence">${discoveryRankingEvidence({...ranking, candidate:isManualRadarCandidate(skill)})}${preferredSkillMark(skill)}</div>
+    ${renderRankRelated(ranking.related)}
     ${renderSkillPrompt(skill)}
     <div class="card-actions">
       <div class="card-actions-left">
@@ -2305,8 +2377,8 @@ function renderDiscoverySkillCard(skill, batch) {
   </article>`;
 }
 
-function renderSkillCard(skill, index, {rank, week, growth, source = skill.sourceUrl, batch = false, discovery = false} = {}) {
-  if (discovery) return renderDiscoverySkillCard(skill, batch);
+function renderSkillCard(skill, index, {rank, week, growth, related, source = skill.sourceUrl, batch = false, discovery = false} = {}) {
+  if (discovery) return renderDiscoverySkillCard(skill, batch, {rank, week, growth, related});
   const saved = isSaved(skill.id), selected = batch && ui.selectedIds.has(skill.id);
   const id = esc(skill.id);
   const purpose = skillDisplayPurpose(skill);
@@ -2321,7 +2393,7 @@ function renderSkillCard(skill, index, {rank, week, growth, source = skill.sourc
         ${growth ? `<span class="weekly-growth">${esc(growth.label)} +${Number(growth.count).toLocaleString('zh-CN')}</span>` : ''}
         ${preferredSkillMark(skill)}
       </div>
-      <button class="star-btn ${saved ? 'saved' : ''}" data-save="${id}" aria-label="${saved ? '取消收藏' : '收藏'}" aria-pressed="${saved}">${saved ? ICONS.starFill : ICONS.star}</button>
+      <button class="star-btn ${saved ? 'saved' : ''}" data-save="${id}" aria-label="${saved ? '取消收藏' : '收藏'}" aria-pressed="${saved}">${saved ? ICONS.bookmarkFill : ICONS.bookmark}</button>
     </div>
     <div class="card-head">
       <div class="card-heading">
@@ -2383,11 +2455,14 @@ function renderDailyStars(history, expanded = false) {
 }
 
 function radarStatusMarkup(data, localLast) {
-  const sampledAt = usableSample(data?.sampledAt || localLast);
-  if (data?.status === 'stale' || (sampledAt && Date.now() - sampledAt >= RADAR_STALE_MS)) {
-    return '<strong class="radar-stale">采集延迟 · 显示最近结果</strong>';
-  }
-  return data?.status === 'partial' ? '<strong class="radar-stale">部分来源待核对</strong>' : '';
+  const at = data?.sampledAt || localLast;
+  const sampledAt = usableSample(at);
+  const late = data?.status === 'stale' || (sampledAt && Date.now() - sampledAt >= RADAR_STALE_MS);
+  return [
+    sampledAt ? `<span>云端榜单更新于 <time datetime="${esc(at)}">${esc(localDate(at))}</time></span>` : '<span>云端榜单暂未读取</span>',
+    late ? '<strong class="radar-stale">更新延迟 · 显示上次结果</strong>' : '',
+    data?.status === 'partial' ? '<strong class="radar-stale">部分来源待核对</strong>' : '',
+  ].filter(Boolean).join('');
 }
 
 function updateRadarClock() {
@@ -2481,7 +2556,7 @@ async function collectGithubNow() {
   }
   const previousAt = Math.max(manualStartedAt, ...manualRadarItems().map(card=>usableSample(card._liveManualAt)));
   githubCollecting = true;
-  ui.radarTab = 'live';
+  ui.radarManualOpen = true;
   manualRadarNotice = '';
   render();
   try {
@@ -2497,29 +2572,32 @@ async function collectGithubNow() {
       const card = normalizeRadarItem(row, data.sampledAt, false);
       if (!card) continue;
       const previous = prior.get(card.id);
-      selected.set(card.id, {...(previous?._radarVisible ? previous : {...card, _radarVisible:false}), _liveManualAt:data.sampledAt});
+      const source = previous?._radarVisible ? previous : {...card, _radarVisible:false, _manualCandidate:true};
+      selected.set(card.id, {...source, _liveManualAt:data.sampledAt});
     }
     if (!selected.size) {
       manualRadarNotice = '这次没有找到可核对的 Skill。已保留上次结果。';
       return;
     }
+    const found = selected.size;
     rememberStars(data.cards.map(card=>[githubEntry(card.sourceUrl)?.repo || '', card.stars, data.sampledAt]));
     const retained = referencedRadarIds();
     for (const card of prior.values()) {
       if (selected.has(card.id)) continue;
       if (card._radarVisible || retained.has(card.id) || (data.partial && card._liveManualAt)) {
-        selected.set(card.id, {...card, _liveManualAt:data.partial ? card._liveManualAt : undefined});
+        selected.set(card.id, {...card, _manualCandidate:isManualRadarCandidate(card) || undefined,
+          _liveManualAt:data.partial ? card._liveManualAt : undefined});
       }
     }
     userState.liveCrawled = [...selected.values()];
     const saved = saveUserState();
     manualRadarNotice = (data.partial ? '部分来源暂时不可读 · ' : '') +
-      '本次找到 ' + data.cards.length + ' 个 Skill' + (saved === false ? ' · 浏览器未能保存结果' : '');
+      '本次找到 ' + found + ' 个 Skill' + (saved === false ? ' · 浏览器未能保存结果' : '');
   } catch (error) {
     manualRadarNotice = /[\u3400-\u9fff]/.test(error?.message || '') ? error.message : 'GitHub 暂时无法读取。已保留上次结果。';
   } finally {
     githubCollecting = false;
-    if (ui.view === 'radar') render();
+    if (ui.view === 'explore') render();
   }
 }
 
@@ -2576,7 +2654,7 @@ async function fetchLiveGithubRadar(silent = false) {
     if (!silent) toast(msg);
   } finally {
     ui.crawling = false;
-    if (renderNeeded && ui.view === 'radar') render();
+    if (renderNeeded && ui.view === 'explore') render();
   }
 }
 
@@ -2588,8 +2666,7 @@ function renderSidebar(full) {
 
   const activeView = ui.view === 'suites' ? ui.suiteBack : ui.view;
   const discoverItems = [
-    ['radar', ICONS.radar, 'GitHub 热门榜', radarHighStarItems(full).length],
-    ['explore', ICONS.compass, '发现广场', full.filter(skill => !skill._private).length],
+    ['explore', ICONS.compass, '发现 Skill', full.filter(skill => !skill._private && safeWebUrl(skill.sourceUrl)).length],
     ['workshop', ICONS.layers, '工作流工坊', ScoutWorkshop.count()]
   ];
   document.getElementById('nav-discover').innerHTML = discoverItems.map(([key, icon, label, count]) =>
@@ -2631,82 +2708,84 @@ function rankableRadarSkill(card) {
   return !card._private && (globalThis.ScoutLiveGithub?.allowedText(card.name, card.titleZh, card.summaryClean) ?? true);
 }
 
+function isManualRadarCandidate(card) {
+  return Boolean((card._manualCandidate || card._liveManualAt) && !card._radarVisible && !publicCardIds.has(card.id));
+}
+
 function radarHighStarItems(full) {
   const quality = card => Number(card.qualityTier === 'practical') * 2 + Number(card.trustTier === 'verified');
   const eligible = full.filter(card => {
-    if (!rankableRadarSkill(card) || !(getEffectiveStars(card) > 0) || !githubEntry(card.sourceUrl)) return false;
+    if (!rankableRadarSkill(card) || isManualRadarCandidate(card) || !(getEffectiveStars(card) > 0) || !githubEntry(card.sourceUrl)) return false;
     const source = githubEntry(card.sourceUrl);
     const documented = ['practical','documented'].includes(card.qualityTier) && card.verifiedAt;
     const curated = ['verified','github','community'].includes(card.trustTier) && /(?:^|\/)SKILL\.md$/i.test(source.path);
     return documented || curated || skillUsage(card).complete;
   });
-  return uniqueRadarRepos(eligible.sort((a,b)=>getEffectiveStars(b) - getEffectiveStars(a) || quality(b) - quality(a)));
+  const byRepo = new Map();
+  for (const card of eligible.sort((a,b)=>getEffectiveStars(b) - getEffectiveStars(a) || quality(b) - quality(a))) {
+    const repo = githubEntry(card.sourceUrl).repo;
+    const group = byRepo.get(repo);
+    if (group) group.push(card);
+    else byRepo.set(repo,[card]);
+  }
+  return Array.from(byRepo.values(), ([card, ...related], index)=>({card, rank:index + 1, related}));
 }
 
 function risingRadarRows() {
   const now = Date.now();
-  return uniqueRadarRepos(radarActiveItems().filter(rankableRadarSkill)).flatMap(card => {
-    const stars = getEffectiveStars(card);
-    if (!Number.isSafeInteger(stars) || stars < 20 || stars > 50000) return [];
+  const rows = radarActiveItems().filter(rankableRadarSkill).flatMap(card => {
     const then = usableSample(card._radarSampledAt);
     const day = card.delta24h;
     const week = checkedDailyHistory(card.starHistory);
     if (day?.aboveThreshold && day.growth > 0 && then && now - then <= 48 * 60 * 60 * 1000) {
-      return [{card, growth:{label:'约 24 小时净增',count:day.growth}, ratio:day.growth / Math.max(20, day.baseStars), daily:true}];
+      return [{card, growth:{label: Number(day.hours.toFixed(1)) + ' 小时净增', count:day.growth},
+        rate:day.growth / day.hours, daily:true}];
     }
     if (week?.aboveThreshold && week.added > 0 && now - utcDay(week.toDate) <= 9 * UTC_DAY_MS) {
-      return [{card, week, ratio:week.added / Math.max(20, card.stars), daily:false}];
+      return [{card, week, rate:week.added / (7 * 24), daily:false}];
     }
     return [];
-  }).sort((a,b)=>Number(b.daily) - Number(a.daily) || b.ratio - a.ratio || getEffectiveStars(b.card) - getEffectiveStars(a.card));
+  }).sort((a,b)=>Number(b.daily) - Number(a.daily) || b.rate - a.rate || b.card.stars - a.card.stars);
+  const unique = new Set(uniqueRadarRepos(rows.map(row => row.card)));
+  return rows.filter(row => unique.has(row.card) && (!ui.radarNiche || getEffectiveStars(row.card) <= 500));
 }
 
-function renderRadar(full) {
-  const high = radarHighStarItems(full);
-  const rising = risingRadarRows();
-  const manual = uniqueRadarRepos(manualRadarItems().filter(rankableRadarSkill).sort((a,b)=>getEffectiveStars(b) - getEffectiveStars(a)));
-  const activeTab = {top:'高星总榜', rising:'新锐黑马', live:'实时采集'}[ui.radarTab] ? ui.radarTab : 'top';
-  const tabs = [
-    {id:'top', label:'高星总榜', tip:'按 GitHub 真实星数排序。'},
-    {id:'rising', label:'新锐黑马', tip:'20 到 50,000 星的项目中，列出近期实测星标上升的 Skill。'},
-    {id:'live', label:'实时采集', tip:'点击按钮查找近 90 天活跃的公开项目，核对 GitHub 上的 Skill 文件后显示。'},
-  ];
-  const active = tabs.find(tab=>tab.id===activeTab);
-  const options = {top:high.map(card=>({card})), rising, live:manual.map(card=>({card}))};
-  const date = localDate(manual.map(card=>card._liveManualAt).sort().at(-1));
-  const empty = {
-    top:'暂无带星标的可核对项目。',
-    rising:'暂无达到上升标准的中等星标项目。',
-    live:githubCollecting ? '正在核对 GitHub 来源…' : '点击「实时采集 GitHub」查找新 Skill。',
-  };
-  const cardsHtml = options[activeTab].length
-    ? `<div class="grid">${options[activeTab].slice(0, 48).map(({card,week,growth}, index) => {
-        const evidence = skillUsage(card);
-        return renderSkillCard(card, index, {rank:activeTab==='top' ? index + 1 : undefined, week, growth, source:evidence.complete ? evidence.reference : card.sourceUrl});
-      }).join('')}</div>`
-    : `<div class="empty-state"><h3>${empty[activeTab]}</h3></div>`;
-
-  document.getElementById('content-host').innerHTML = `
-    <div class="context-banner">
-      <div>
-        <strong>${active.label}</strong>
-        <p class="tip">${active.tip}</p>
+function renderDiscoveryNavigation() {
+  const tabs = [['all','全部 Skill'],['rising','近期涨星'],['top','GitHub 高星']];
+  const manual = manualRadarItems().filter(rankableRadarSkill);
+  const lastManualAt = manual.map(card=>card._liveManualAt).sort().at(-1);
+  const manualCards = ui.radarManualOpen ? uniqueRadarRepos([...manual].sort((a,b)=>getEffectiveStars(b) - getEffectiveStars(a))).slice(0,48) : [];
+  const title = ui.radarTab === 'rising' ? '按实测涨星速度排列，近一天数据优先。' :
+    ui.radarTab === 'top' ? '按仓库累计星数排列，每个仓库只展示一个 Skill。' : '';
+  const nav = document.getElementById('discovery-nav');
+  const focused = nav.contains(document.activeElement) ? document.activeElement : null;
+  nav.innerHTML = `
+    <div class="discovery-nav-row">
+      <div class="seg-group" role="group" aria-label="发现视图">
+        ${tabs.map(([id,label])=>`<button type="button" class="seg-btn ${ui.radarTab===id ? 'active' : ''}" data-radartab="${id}" aria-pressed="${ui.radarTab===id}">${label}</button>`).join('')}
       </div>
-      <button class="btn btn-primary btn-sm" id="btn-trigger-radar" ${githubCollecting ? 'disabled' : ''}>
-        <span class="${githubCollecting ? 'spin' : ''}" style="display:inline-flex;">${ICONS.refresh}</span>
-        ${githubCollecting ? '正在采集…' : '实时采集 GitHub'}
-      </button>
-    </div>
-    <div class="radar-nav">
-      <div class="seg-group" aria-label="GitHub 热门榜">
-        ${tabs.map(tab=>`<button class="seg-btn ${tab.id===activeTab ? 'active' : ''}" data-radartab="${tab.id}" aria-pressed="${tab.id===activeTab}">${tab.label}</button>`).join('')}
+      <div class="discovery-nav-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-trigger-radar" ${githubCollecting ? 'disabled' : ''}>${ICONS.refresh} ${githubCollecting ? '正在查找…' : '查找新 Skill'}</button>
+        <button type="button" class="btn btn-ghost btn-xs" id="btn-discovery-manual" aria-expanded="${ui.radarManualOpen}" aria-controls="discovery-manual">${ui.radarManualOpen ? '收起手动结果' : '手动发现记录'}</button>
       </div>
-      ${date && activeTab === 'live' ? `<span class="tip">最近采集 ${esc(date)}</span>` : ''}
     </div>
-    <div id="radar-crawl-clock" class="radar-status" aria-live="polite" ${activeTab === 'live' ? 'hidden' : ''}>${radarStatusMarkup(radarSnapshot,radarActiveItems()[0]?._radarSampledAt)}</div>
-    ${(activeTab==='live' ? manualRadarNotice : ui.radarNotice) ? `<p class="tip" role="status">${esc(activeTab==='live' ? manualRadarNotice : ui.radarNotice)}</p>` : ''}
-    ${cardsHtml}
-  `;
+    ${ui.searchFromRanking && ui.query ? '<div class="discovery-search-context"><span>正在搜索站内全部 Skill</span><button type="button" class="btn btn-ghost btn-xs" id="btn-return-ranking">返回原榜单</button></div>' : ''}
+    ${title ? `<div class="discovery-rank-context">
+      <span>${title}</span>
+      ${ui.radarTab === 'rising' ? `<label class="switch-label"><input type="checkbox" id="filter-radar-niche" ${ui.radarNiche ? 'checked' : ''}>只看小众（500 星以内）</label>` : ''}
+    </div>` : ''}
+    <div id="radar-crawl-clock" class="radar-status" role="status">${radarStatusMarkup(radarSnapshot, radarActiveItems()[0]?._radarSampledAt)}</div>
+    ${ui.radarNotice ? `<p class="discovery-feedback" role="status">${esc(ui.radarNotice)}</p>` : ''}
+    <section id="discovery-manual" aria-label="手动发现记录" ${ui.radarManualOpen ? '' : 'hidden'}>
+      ${ui.radarManualOpen ? `<div class="discovery-manual-status" role="status">
+        <strong>手动发现 · 候选</strong>
+        ${lastManualAt ? `<span>上次取得结果 ${esc(localDate(lastManualAt))}</span>` : ''}
+        <span>${esc(githubCollecting ? '正在核对 GitHub 项目…' : manualRadarNotice || (manualCards.length ? '已定位 Skill 文件，用途和使用条件仍需核实。' : '暂无手动结果。'))}</span>
+      </div>
+      ${manualCards.length ? `<div class="grid">${manualCards.map((card,index) => renderSkillCard(card,index,{discovery:true})).join('')}</div>` : ''}` : ''}
+    </section>`;
+  if (focused?.id) document.getElementById(focused.id)?.focus({preventScroll:true});
+  else if (focused?.dataset.radartab) nav.querySelector(`[data-radartab="${focused.dataset.radartab}"]`)?.focus({preventScroll:true});
 }
 
 function renderSuitesGallery(full) {
@@ -2818,13 +2897,14 @@ function renderAnalytics(full) {
 // ============================================================
 // Main Render Orchestrator
 // ============================================================
-function filterDiscovery(skills) {
+function filterDiscovery(skills, ranking = false) {
   const industry = discoveryIndustries.find(item => item.id === ui.industry);
   const purpose = DISCOVERY_PURPOSES.find(item => item.id === ui.purpose);
   const steps = purpose?.steps || [];
   const step = steps.find(item => item.id === ui.step);
+  const showAll = ui.discoveryScope === 'all' || (ui.discoveryScope === 'auto' && Boolean(ui.query));
   const source = skills.filter(skill =>
-    (ui.discoveryAll || ui.trust || ['verified','community','github'].includes(skill.trustTier)) &&
+    (ranking || showAll || ui.trust || ['verified','community','github'].includes(skill.trustTier)) &&
     (!ui.category || skill.categoryV2 === ui.category) && (!ui.trust || skill.trustTier === ui.trust)
   );
   const pool = ui.query ? ScoutSearch.rank(source, ui.query) : source;
@@ -2850,8 +2930,9 @@ function filterDiscovery(skills) {
     </div>`;
 
   const sourceLabel = document.getElementById('filter-trust').querySelector(`option[value="${CSS.escape(ui.trust)}"]`)?.textContent;
+  const scope = ui.discoveryScope === 'all' ? '含未核验项目' : ui.discoveryScope === 'curated' ? '只看精选与 GitHub 已定位' : '';
   const activeFilters = [purpose?.label, industry?.label, step?.label, ui.category, ui.trust && sourceLabel,
-    ui.discoveryAll && '含未核验项目', !ui.foldSuites && '不合并系列工具'].filter(Boolean);
+    !ranking && scope, !ranking && !ui.foldSuites && '不合并系列工具'].filter(Boolean);
   const host = document.getElementById('discovery-filters');
   const quickChoices = host.querySelector('.discovery-quick-choices');
   const quickScroll = quickChoices?.scrollLeft || 0;
@@ -2869,17 +2950,17 @@ function filterDiscovery(skills) {
     ${otherPurposes.length ? choices('用途', 'purpose', otherPurposes) : ''}
     ${availableIndustries.length || industry ? choices('行业', 'industry', availableIndustries, '全部行业') : ''}
     ${availableSteps.length || step ? choices('任务', 'step', availableSteps, '全部任务') : ''}
-    <div class="discovery-controls">
-      <label><input type="checkbox" id="discovery-curated" ${!ui.discoveryAll && !ui.trust ? 'checked' : ''}>只看精选与 GitHub 热门</label>
+    ${ranking ? '' : `<div class="discovery-controls">
+      <label><input type="checkbox" id="discovery-curated" ${!showAll && !ui.trust ? 'checked' : ''}>只看精选与 GitHub 已定位</label>
       <label><input type="checkbox" id="discovery-fold" ${ui.foldSuites ? 'checked' : ''}>合并同系列工具</label>
-    </div>
+    </div>`}
   </div>`;
   host.querySelector('.discovery-quick-choices').scrollLeft = quickScroll;
 
   const matchedSteps = step ? [step] : steps;
   const matched = pool.filter(skill => industryMatch(skill, industry) &&
     (!purpose || matchedSteps.some(item => matchesDiscoveryStep(skill, item))));
-  if (ui.query) return matched;
+  if (ui.query || ranking) return matched;
 
   const workflowIds = new Set([...matchedSteps.flatMap(item => [...item.ids]), ...featuredDiscoverySkills(matched).map(skill => skill.id)]);
   const rewritten = new Set(matched.filter(getSkillCardCopy).map(skill => skill.id));
@@ -2931,12 +3012,6 @@ function renderDiscoverySeries(entry, list = false) {
 }
 
 function render(skipStarRefresh = false) {
-  const isExploreLink = location.hash === '#explore';
-  if ((ui.view === 'explore' && !location.hash) || (ui.view !== 'explore' && isExploreLink)) {
-    const url = new URL(location.href);
-    url.hash = ui.view === 'explore' ? 'explore' : '';
-    history.replaceState(history.state, '', url);
-  }
   if (!skipStarRefresh) scheduleStars();
   const full = allSkills();
   renderSidebar(full);
@@ -2945,9 +3020,11 @@ function render(skipStarRefresh = false) {
   const filterRegion = document.getElementById('filter-region');
   const headerControls = document.getElementById('header-controls');
   const bannerHost = document.getElementById('banner-host');
+  const discoveryNav = document.getElementById('discovery-nav');
+  const isDiscovery = ui.view === 'explore';
+  discoveryNav.hidden = !isDiscovery;
   const suite = ui.view === 'suites' ? RAW_DATA.suites[ui.suiteFocus] : null;
   const dedicated = {
-    radar: ['GitHub 热门榜', renderRadar],
     workshop: ['工作流工坊', () => ScoutWorkshop.render(document.getElementById('content-host'))],
     suites: ['系列工具', renderSuitesGallery],
     analytics: ['分类与重复项', renderAnalytics]
@@ -2965,7 +3042,7 @@ function render(skipStarRefresh = false) {
   }
 
   filterRegion.style.display = 'block';
-  const isDiscovery = ui.view === 'explore';
+  const isRanking = isDiscovery && ui.radarTab !== 'all';
   filterRegion.classList.toggle('is-discovery', isDiscovery);
   const isCollectionView = ui.view.startsWith('col:');
   const isLibraryView = ui.view === 'library';
@@ -3001,7 +3078,13 @@ function render(skipStarRefresh = false) {
         <button class="seg-btn ${ui.libTab === 'private' ? 'active' : ''}" data-libtab="private">我上传的 (${privN})</button>
       </div>
       ${layoutSwitcher}`;
-    bannerHost.innerHTML = `<div class="quick-ingest-bar anim-in">
+    bannerHost.innerHTML = `<div class="library-storage">
+      <p>个人库保存在此浏览器，换设备可导出后导入。</p>
+      <div class="banner-actions">
+        <button class="btn btn-secondary btn-xs" id="btn-export">导出备份</button>
+        <button class="btn btn-secondary btn-xs" id="btn-import">导入文件</button>
+      </div>
+    </div><div class="quick-ingest-bar anim-in">
       <input id="quick-ingest-input" aria-label="收录 Skill" placeholder="GitHub 链接、名称或用途">
       <button class="btn btn-primary btn-sm" id="btn-quick-ingest-go">智能收录</button>
       <button class="btn btn-secondary btn-sm" id="btn-ingest-img">截图识别</button>
@@ -3018,7 +3101,7 @@ function render(skipStarRefresh = false) {
       </div>
     </div>`;
   } else {
-    title.textContent = '发现广场';
+    title.textContent = '发现 Skill';
   }
 
   const legacyToolbar = document.getElementById('filter-toolbar');
@@ -3037,15 +3120,20 @@ function render(skipStarRefresh = false) {
     else sortHost.append(sortSelect);
   }
   sortSelect.value = ui.sort;
-  document.getElementById('search-input').placeholder = isDiscovery ? '搜中文用途、Skill 名称或 GitHub 链接' : '搜索 Skill';
+  sortSelect.hidden = isRanking;
+  document.getElementById('search-input').placeholder = isDiscovery ? '试试：做一份可编辑的 PPT' : '搜索 Skill';
   directionsHost.hidden = true;
   catStrip.innerHTML = '';
   subStrip.innerHTML = '';
 
   let filtered;
+  const rankingRows = ui.radarTab === 'rising' && isRanking ? risingRadarRows() :
+    isRanking ? radarHighStarItems(scoped) : [];
+  const rankingById = new Map(rankingRows.map(row=>[row.card.id,row]));
   if (isDiscovery) {
-    filtered = filterSearchDirection(filterDiscovery(scoped), directionsHost);
-    if (ui.sort !== 'recommend') filtered = sortSkills(filtered);
+    renderDiscoveryNavigation();
+    filtered = filterSearchDirection(filterDiscovery(isRanking ? rankingRows.map(row=>row.card) : scoped, isRanking), directionsHost);
+    if (!isRanking && ui.sort !== 'recommend') filtered = sortSkills(filtered);
   } else {
     filtered = isCollectionView ? scoped : scoped.filter(s => (!ui.trust || s.trustTier === ui.trust) && (!ui.eco || s.ecosystem === ui.eco));
     if (ui.query) filtered = ScoutSearch.rank(filtered, ui.query);
@@ -3084,25 +3172,29 @@ function render(skipStarRefresh = false) {
   }
 
   const host = document.getElementById('content-host');
-  const entries = isDiscovery ? discoveryEntries(filtered) : filtered;
+  const entries = isDiscovery && !isRanking ? discoveryEntries(filtered) : filtered;
   if (isDiscovery) {
     const count = document.getElementById('discovery-count');
     const total = filtered.length.toLocaleString('zh-CN');
     const resultText = entries.length === filtered.length
       ? `${total} 个 Skill`
       : `${total} 个 Skill · 合并后 ${entries.length.toLocaleString('zh-CN')} 项`;
-    if (count.textContent !== resultText) count.textContent = resultText;
+    const scopeText = !isRanking && !ui.query && ui.discoveryScope !== 'all' && !ui.trust ? '精选与 GitHub 已定位 · ' : '';
+    if (count.textContent !== scopeText + resultText) count.textContent = scopeText + resultText;
     document.getElementById('btn-discovery-reset').hidden =
-      !(ui.industry || ui.purpose || ui.category || ui.trust || ui.query || ui.discoveryAll || !ui.foldSuites);
+      !(ui.industry || ui.purpose || ui.category || ui.trust || ui.query || (!isRanking && (ui.discoveryScope !== 'auto' || !ui.foldSuites)));
     const batchButton = document.getElementById('btn-discovery-batch');
     batchButton.setAttribute('aria-pressed', ui.batchMode);
     batchButton.textContent = ui.batchMode ? '退出批量管理' : '批量管理';
   }
   if (!filtered.length) {
+    const empty = isRanking && !rankingRows.length
+      ? (ui.radarTab === 'rising' ? '暂无达到涨星标准的 Skill' : '暂无可核对星数的 Skill')
+      : '没有匹配的 Skill';
     host.innerHTML = `<div class="empty-state anim-in">
-      <h3>${isLibraryView && !scoped.length ? '暂无 Skill' : '没有匹配的 Skill'}</h3>
-      ${isDiscovery ? '<p>换个关键词，或调整筛选条件。</p>' : `<button class="btn btn-secondary" id="btn-empty-reset" ${isLibraryView && !scoped.length ? 'hidden' : ''}>清除筛选</button>`}
-      ${isLibraryView && !scoped.length ? '<button class="btn btn-secondary" data-view="explore">前往发现广场</button>' : ''}
+      <h3>${isLibraryView && !scoped.length ? '暂无 Skill' : empty}</h3>
+      ${isDiscovery ? (!isRanking || rankingRows.length ? '<p>换个关键词，或调整筛选条件。</p>' : '') : `<button class="btn btn-secondary" id="btn-empty-reset" ${isLibraryView && !scoped.length ? 'hidden' : ''}>清除筛选</button>`}
+      ${isLibraryView && !scoped.length ? '<button class="btn btn-secondary" data-view="explore">前往发现 Skill</button>' : ''}
     </div>`;
     updateBatchBar();
     return;
@@ -3123,10 +3215,10 @@ function render(skipStarRefresh = false) {
           <div class="card-heading"><strong>${esc(skillDisplayTitle(s))}</strong><span class="skill-original" title="${esc(s.name)}">${esc(s.name)}</span></div>
           ${renderGhStarPill(s)}
         </div>
-        <div class="list-desc">${isDiscovery ? `<p class="card-desc" title="${purpose}">${purpose}</p>` : purpose}${renderSkillPrompt(s)}</div>
-        <div class="list-badges">${preferredSkillMark(s)}</div>
+        <div class="list-desc">${isDiscovery ? `<p class="card-desc" title="${purpose}">${purpose}</p>` : purpose}${renderSkillPrompt(s)}${renderRankRelated(rankingById.get(s.id)?.related)}</div>
+        <div class="list-badges">${discoveryRankingEvidence({...rankingById.get(s.id), candidate:isManualRadarCandidate(s)})}${preferredSkillMark(s)}</div>
         <div class="list-ops">
-          <button class="star-btn ${saved ? 'saved' : ''}" data-save="${esc(s.id)}" aria-label="${saved ? '取消收藏' : '收藏'}" aria-pressed="${saved}">${saved ? ICONS.starFill : ICONS.star}</button>
+          <button class="star-btn ${saved ? 'saved' : ''}" data-save="${esc(s.id)}" aria-label="${saved ? '取消收藏' : '收藏'}" aria-pressed="${saved}">${saved ? ICONS.bookmarkFill : ICONS.bookmark}</button>
           <button class="btn btn-ghost btn-xs" data-open-inspector="${esc(s.id)}">详情</button>
           <button class="btn btn-xs ${isDiscovery ? 'discovery-card-copy' : 'btn-ghost'}" data-copy-prompt="${esc(s.id)}">复制给 AI</button>
         </div>
@@ -3134,7 +3226,7 @@ function render(skipStarRefresh = false) {
     }).join('')}</div>`);
   } else {
     host.insertAdjacentHTML('beforeend', `<div class="grid">${visible.map((skill, index) =>
-      skill.series ? renderDiscoverySeries(skill) : renderSkillCard(skill, index, {batch:ui.batchMode, discovery:isDiscovery})).join('')}</div>`);
+      skill.series ? renderDiscoverySeries(skill) : renderSkillCard(skill, index, {batch:ui.batchMode, discovery:isDiscovery, ...rankingById.get(skill.id)})).join('')}</div>`);
   }
 
   if (remaining > 0) {
@@ -3160,11 +3252,14 @@ document.addEventListener('pointermove', e => {
 });
 
 // Inspector Drawer
+let inspectorTrigger;
 function openInspector(id) {
   scheduleStars();
   const full = allSkills();
   const byId = new Map(full.map(x => [x.id, x]));
   const s = byId.get(id); if (!s) return;
+  const opening = ui.inspectorId === null;
+  if (opening) inspectorTrigger = document.activeElement;
   ui.inspectorId = id;
   const drawer = document.getElementById('inspector-drawer');
   const backdrop = document.getElementById('drawer-backdrop');
@@ -3220,7 +3315,7 @@ function openInspector(id) {
           ${renderGhStarPill(s)}
           ${s._private && s.ingestStatus === 'draft' ? '<span class="badge b-cat">草稿</span>' : ''}
         </div>
-        <h3>${esc(title)}</h3>${title !== s.name ? `<div style="font-family:var(--mono);font-size:12px;color:var(--text-muted);margin-top:3px;">${esc(s.name)}</div>` : ''}
+        <h3 id="inspector-title">${esc(title)}</h3>${title !== s.name ? `<div style="font-family:var(--mono);font-size:12px;color:var(--text-muted);margin-top:3px;">${esc(s.name)}</div>` : ''}
       </div>
       <button class="icon-btn" id="btn-close-drawer" aria-label="关闭">✕</button>
     </div>
@@ -3231,7 +3326,8 @@ function openInspector(id) {
         ${renderSkillPrompt(s)}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
           <button class="btn btn-primary btn-sm" data-copy-prompt="${esc(s.id)}">复制给 AI</button>
-          <button class="btn btn-secondary btn-sm" id="btn-drawer-star">${saved ? '★ 已在个人库' : '☆ 收入个人库'}</button>
+          <button class="btn btn-secondary btn-sm" id="btn-drawer-star" aria-pressed="${saved}">${saved ? ICONS.bookmarkFill : ICONS.bookmark} ${saved ? '已在个人库' : '收入个人库'}</button>
+          <button class="btn btn-secondary btn-sm" id="btn-drawer-workflow">${ICONS.layers} 加入工作流</button>
           ${safeWebUrl(s.sourceUrl) ? `<a class="btn btn-secondary btn-sm" href="${esc(s.sourceUrl)}" target="_blank" rel="noopener">${githubEntry(s.sourceUrl) ? 'GitHub' : '来源'} ↗</a>` : ''}
           ${s._private && s.ingestStatus === 'draft' ? '<button class="btn btn-secondary btn-sm" id="btn-drawer-verify-draft">补充 GitHub 链接并核对</button>' : ''}
         </div>
@@ -3277,7 +3373,9 @@ function openInspector(id) {
 
   drawer.querySelector('#btn-close-drawer').onclick = closeInspector;
   drawer.querySelector('#btn-close-drawer-foot').onclick = closeInspector;
+  drawer.querySelector('#btn-drawer-workflow').onclick = event => ScoutWorkshop.openSkillAttach(s.id, event.currentTarget);
   drawer.querySelector('#btn-drawer-star').onclick = () => { toggleSave(s.id); openInspector(s.id); };
+  if (opening) drawer.querySelector('#btn-close-drawer').focus({preventScroll:true});
   const verifyDraft = drawer.querySelector('#btn-drawer-verify-draft');
   if (verifyDraft) verifyDraft.onclick = () => {
     closeInspector();
@@ -3316,11 +3414,15 @@ function openInspector(id) {
 }
 
 function closeInspector() {
+  if (ui.inspectorId === null) return;
   ui.inspectorId = null;
   document.getElementById('drawer-backdrop').classList.remove('open');
   const drawer = document.getElementById('inspector-drawer');
   drawer.classList.remove('open');
   drawer.setAttribute('aria-hidden', 'true');
+  if (inspectorTrigger?.isConnected) inspectorTrigger.focus({preventScroll:true});
+  else if (ui.view === 'explore') searchInput.focus({preventScroll:true});
+  inspectorTrigger = null;
 }
 document.getElementById('drawer-backdrop').onclick = closeInspector;
 
@@ -3673,38 +3775,26 @@ const cmdModal = document.getElementById('cmd-modal'), cmdInput = document.getEl
 let cmdItems = [], cmdIdx = 0;
 function openCmdPalette() { cmdInput.value = ''; renderCmdResults(''); cmdModal.showModal(); cmdInput.focus(); }
 function openDiscovery(purpose = '', category = '', trust = '') {
-  resetFilters();
-  ui.view = 'explore';
-  ui.suiteFocus = '';
-  ui.purpose = purpose;
-  ui.category = category;
-  ui.trust = trust;
-  render();
+  navigateView('explore', {purpose, category, trust, radarTab:'all'});
 }
 function openSuite(id) {
   if (!Object.hasOwn(RAW_DATA.suites,id)) return;
-  ui.suiteBack = ui.view === 'explore' ? 'explore' : 'workshop';
-  resetFilters();
-  ui.view = 'suites';
-  ui.suiteFocus = id;
-  ui.pageLimit = 60;
-  render();
+  navigateView('suites', {suiteBack:ui.view === 'explore' ? 'explore' : 'workshop', suiteFocus:id, suiteBackKey:currentRouteKey});
 }
 function openWorkflow(id) {
-  resetFilters();
-  ui.view = 'workshop';
   if (id) ScoutWorkshop.open(id);
-  render();
+  if (ui.view === 'workshop') render();
+  else navigateView('workshop');
 }
 
 function renderCmdResults(q) {
   const full = allSkills(), query = q.trim().toLowerCase(), items = [];
   if (query) {
     DISCOVERY_PURPOSES.filter(p => [p.label, ...p.steps.map(step => step.label)].join(' ').toLowerCase().includes(query))
-      .forEach(p => items.push({ label: p.label, sub: '发现广场', fn: () => openDiscovery(p.id) }));
+      .forEach(p => items.push({ label: p.label, sub: '发现 Skill', fn: () => openDiscovery(p.id) }));
     ScoutWorkshop.search(query).slice(0,8).forEach(workflow => items.push({label: workflow.title, sub: workflow.subtitle, fn: () => openWorkflow(workflow.id)}));
     userState.collections.filter(group => group.name.toLowerCase().includes(query)).slice(0,6)
-      .forEach(group => items.push({label: group.name, sub: '个人分组', fn: () => { resetFilters(); ui.view = 'col:' + group.id; render(); }}));
+      .forEach(group => items.push({label: group.name, sub: '个人分组', fn: () => navigateView('col:' + group.id)}));
     full.filter(skill => skill._note?.toLowerCase().includes(query)).slice(0,8)
       .forEach(skill => items.push({label: skillDisplayTitle(skill), sub: '个人笔记 · ' + skill._note.slice(0,64), fn: () => openInspector(skill.id)}));
     Object.values(RAW_DATA.suites).filter(suite => (suite.name + suite.id + suite.description).toLowerCase().includes(query))
@@ -3712,9 +3802,9 @@ function renderCmdResults(q) {
     ScoutSearch.rank(full,query)
       .slice(0, 14).forEach(s => items.push({ label: skillDisplayTitle(s), sub: skillPurposeTags(s).join(' · '), fn: () => openInspector(s.id) }));
   } else {
-    items.push({ label: '发现广场', sub: '按行业和用途筛选', fn: () => openDiscovery() });
+    items.push({ label: '发现 Skill', sub: '按行业和用途筛选', fn: () => openDiscovery() });
     items.push({ label: '工作流工坊', sub: '查看模板或编排自己的步骤', fn: () => openWorkflow() });
-    items.push({ label: '实时采集 GitHub', sub: 'GitHub 热门榜', fn: () => { ui.view = 'radar'; render(); collectGithubNow(); } });
+    items.push({ label: '查找新 Skill', sub: '在 GitHub 手动采集', fn: () => { if (ui.view !== 'explore') openDiscovery(); collectGithubNow(); } });
     items.push({ label: '收录 Skill', sub: '我的 Skill 库', fn: () => showIngestModal() });
   }
   cmdItems = items; cmdIdx = 0;
@@ -3773,7 +3863,25 @@ document.addEventListener('click', e => {
   if (t.id === 'btn-load-more') { ui.pageLimit += 60; render(); return; }
 
 
-  const radarTab = t.closest('[data-radartab]'); if (radarTab) { ui.radarTab = radarTab.dataset.radartab; render(); document.querySelector('[data-radartab][aria-pressed="true"]')?.focus({preventScroll:true}); return; }
+  const radarTab = t.closest('[data-radartab]');
+  if (radarTab) {
+    const tab = radarTab.dataset.radartab;
+    if (ui.radarTab !== tab) navigateView('explore', {radarTab:tab}, {restore:discoveryTabs.get(tab), holdScroll:true});
+    document.querySelector('[data-radartab][aria-pressed="true"]')?.focus({preventScroll:true});
+    return;
+  }
+  if (t.closest('#btn-return-ranking')) {
+    const tab = ui.searchFromRanking;
+    navigateView('explore', {radarTab:tab}, {restore:discoveryTabs.get(tab)});
+    document.querySelector('[data-radartab][aria-pressed="true"]')?.focus({preventScroll:true});
+    return;
+  }
+  if (t.closest('#btn-discovery-manual')) {
+    ui.radarManualOpen = !ui.radarManualOpen;
+    render();
+    document.getElementById('btn-discovery-manual')?.focus({preventScroll:true});
+    return;
+  }
   const libTab = t.closest('[data-libtab]'); if (libTab) { ui.libTab = libTab.dataset.libtab; ui.category = ''; ui.subcategory = ''; render(); return; }
 
   const discoveryToggle = t.closest('#discovery-filter-toggle');
@@ -3809,10 +3917,9 @@ document.addEventListener('click', e => {
       sidebar.classList.remove('sidebar-expanded');
       document.getElementById('btn-sidebar-toggle').setAttribute('aria-expanded', 'false');
     }
-    resetFilters();
-    ui.view = viewBtn.dataset.view;
-    ui.suiteFocus = '';
-    render(); return;
+    const view = viewBtn.dataset.view;
+    if (view !== ui.view) navigateView(view, {}, {restore:view === 'explore' ? lastDiscoveryPage : null});
+    return;
   }
   const layoutBtn = t.closest('[data-layout]');
   if (layoutBtn) {
@@ -3827,7 +3934,7 @@ document.addEventListener('click', e => {
   const jumpTrust = t.closest('[data-jump-trust]');
   if (jumpTrust) {
     const trust = jumpTrust.dataset.jumpTrust;
-    if (trust === 'private') { resetFilters(); ui.view = 'library'; ui.libTab = 'private'; render(); }
+    if (trust === 'private') navigateView('library', {libTab:'private'});
     else openDiscovery('', '', trust);
     return;
   }
@@ -3838,7 +3945,11 @@ document.addEventListener('click', e => {
     const ids = allSkills().filter(s => s.suiteId === sid).map(s => s.id);
     showAddToCollectionModal(ids, `套件「${RAW_DATA.suites[sid]?.name}」（${ids.length} 项）`); return;
   }
-  if (t.id === 'btn-exit-suite') { ui.view = ui.suiteBack; ui.suiteFocus = ''; ui.pageLimit = 60; render(); return; }
+  if (t.id === 'btn-exit-suite') {
+    if (ui.suiteBackKey && scoutRoutes.has(ui.suiteBackKey)) history.back();
+    else navigateView(ui.suiteBack, {}, {restore:ui.suiteBack === 'explore' ? lastDiscoveryPage : null});
+    return;
+  }
   if (t.id === 'btn-reset' || t.id === 'btn-empty-reset' || t.id === 'btn-discovery-reset') {
     if (t.id === 'btn-discovery-reset') ui.foldSuites = true;
     resetFilters(); render(); searchInput.focus({preventScroll:true}); return;
@@ -3861,7 +3972,7 @@ document.addEventListener('click', e => {
   const saveBtn = t.closest('[data-save]'); if (saveBtn) { e.stopPropagation(); toggleSave(saveBtn.dataset.save, saveBtn); return; }
   const copyBtn = t.closest('[data-copy-prompt]'); if (copyBtn) { e.stopPropagation(); copySkillPrompt(copyBtn.dataset.copyPrompt); return; }
   const inspBtn = t.closest('[data-open-inspector]'); if (inspBtn) { openInspector(inspBtn.dataset.openInspector); return; }
-  const listRow = t.closest('[data-row-id]'); if (listRow && !t.closest('button') && !t.closest('input')) { openInspector(listRow.dataset.rowId); return; }
+  const listRow = t.closest('[data-row-id]'); if (listRow && !t.closest('button,input,details')) { openInspector(listRow.dataset.rowId); return; }
 
   if (t.id === 'btn-new-col') {
     const name = prompt('输入新个人分组名称（例如：UE5 游戏开发、短视频制作栈）：');
@@ -3904,16 +4015,80 @@ document.addEventListener('click', e => {
     downloadJson({ app:'skill-scout-v5', exportedAt:new Date().toISOString(), ...userState },'拾技-个人库和工作流备份.json');
     toast('已导出完整备份 JSON'); return;
   }
+  if (t.id === 'btn-import') document.getElementById('input-import').click();
 });
 
 const searchInput = document.getElementById('search-input'), searchClear = document.getElementById('search-clear');
+const routeFields = ['view','radarTab','radarNiche','radarManualOpen','searchFromRanking','industry','purpose','step',
+  'discoveryScope','discoveryFiltersOpen','foldSuites','layout','sort','category','subcategory','trust','eco',
+  'query','searchDirection','pageLimit','libTab','suiteFocus','suiteBack','suiteBackKey'];
+const scoutRoutes = new Map(), discoveryTabs = new Map();
+let currentRouteKey = 1, nextRouteKey = 1, lastDiscoveryPage;
+history.scrollRestoration = 'manual';
+history.replaceState({...history.state, scoutRouteKey:currentRouteKey}, '');
+
+function routeHash() {
+  if (ui.view === 'explore') return ui.radarTab === 'all' ? 'explore' : 'explore-' + ui.radarTab;
+  if (ui.view === 'suites' && ui.suiteFocus) return 'suite/' + encodeURIComponent(ui.suiteFocus);
+  return ui.view.startsWith('col:') ? 'library' : ui.view;
+}
+
+function captureRoute() {
+  const state = {values:Object.fromEntries(routeFields.map(key=>[key,ui[key]])), scrollY:window.scrollY};
+  scoutRoutes.set(currentRouteKey, state);
+  if (ui.view === 'explore') {
+    lastDiscoveryPage = state;
+    discoveryTabs.set(ui.radarTab, state);
+  }
+}
+
+function renderRoute(scrollY = 0) {
+  searchInput.value = ui.query;
+  searchClear.classList.toggle('show', Boolean(ui.query));
+  render();
+  window.scrollTo(0, scrollY);
+}
+
+function navigateView(view, fields = {}, {restore, holdScroll} = {}) {
+  captureRoute();
+  const currentScroll = window.scrollY;
+  if (ui.inspectorId) closeInspector();
+  resetFilters();
+  Object.assign(ui, {view, radarTab:'all', radarNiche:false, radarManualOpen:false, searchFromRanking:'', suiteFocus:'', suiteBackKey:null,
+    batchMode:false, selectedIds:new Set()}, restore?.values || {}, fields);
+  currentRouteKey = ++nextRouteKey;
+  const url = new URL(location.href);
+  url.hash = routeHash();
+  history.pushState({...history.state, scoutRouteKey:currentRouteKey}, '', url);
+  renderRoute(holdScroll ? currentScroll : restore?.scrollY);
+}
+
+window.addEventListener('popstate', event => {
+  const key = event.state?.scoutRouteKey;
+  if (key === currentRouteKey) return;
+  captureRoute();
+  if (ui.inspectorId) closeInspector();
+  const previous = scoutRoutes.get(key);
+  currentRouteKey = key || ++nextRouteKey;
+  if (!key) history.replaceState({...history.state, scoutRouteKey:currentRouteKey}, '');
+  resetFilters();
+  Object.assign(ui, {radarTab:'all', radarNiche:false, radarManualOpen:false, searchFromRanking:'', suiteFocus:'', suiteBackKey:null,
+    batchMode:false, selectedIds:new Set()}, previous?.values || routeFromHash());
+  renderRoute(previous?.scrollY);
+});
+
 function resetFilters() {
-  Object.assign(ui, { discoveryAll:false, industry:'', purpose:'', step:'', category:'', subcategory:'', query:'', searchDirection:'', trust:'', eco:'', pageLimit:60 });
+  Object.assign(ui, { discoveryScope:'auto', industry:'', purpose:'', step:'', category:'', subcategory:'', query:'', searchDirection:'', trust:'', eco:'', pageLimit:60 });
   searchInput.value = '';
   searchClear.classList.remove('show');
 }
 function applySearchInput() {
   const query = searchInput.value.trim();
+  if (query && ui.view === 'explore' && ui.radarTab !== 'all') {
+    navigateView('explore', {radarTab:'all', query, searchFromRanking:ui.radarTab, sort:'recommend'}, {holdScroll:true});
+    searchInput.focus({preventScroll:true});
+    return;
+  }
   if (ui.query === query) return;
   ui.query = query;
   ui.searchDirection = '';
@@ -3932,7 +4107,7 @@ searchClear.addEventListener('click', () => {
 document.getElementById('discovery-filters').addEventListener('change', event => {
   const {id, checked} = event.target;
   if (id === 'discovery-curated') {
-    ui.discoveryAll = !checked;
+    ui.discoveryScope = checked ? (ui.query ? 'curated' : 'auto') : (ui.query ? 'auto' : 'all');
     ui.trust = '';
   } else if (id === 'discovery-fold') {
     ui.foldSuites = checked;
@@ -3940,6 +4115,13 @@ document.getElementById('discovery-filters').addEventListener('change', event =>
   ui.pageLimit = 60;
   render();
   document.getElementById(id)?.focus({preventScroll:true});
+});
+document.getElementById('discovery-nav').addEventListener('change', event => {
+  if (event.target.id !== 'filter-radar-niche') return;
+  ui.radarNiche = event.target.checked;
+  ui.pageLimit = 60;
+  render();
+  document.getElementById('filter-radar-niche')?.focus({preventScroll:true});
 });
 document.getElementById('sort-select').addEventListener('change', e => { ui.sort = e.target.value; render(); });
 document.getElementById('filter-trust').addEventListener('change', e => { ui.trust = e.target.value; ui.pageLimit = 60; render(); });
@@ -3988,6 +4170,39 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Escape' && ui.inspectorId && !modal.open && !cmdModal.open) closeInspector();
 });
 
+document.getElementById('btn-discovery-search').addEventListener('click', () => {
+  applySearchInput();
+  searchInput.focus({preventScroll:true});
+});
+searchInput.addEventListener('keydown', event => {
+  if (ui.view !== 'explore' || event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  applySearchInput();
+});
+
+const hero = document.getElementById('discovery-search-shell');
+const heroArt = hero.querySelector('.discovery-hero-art');
+const heroMotion = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+let heroPointer, heroFrame = 0;
+hero.addEventListener('pointermove', event => {
+  if (!heroMotion.matches || ui.view !== 'explore' || event.pointerType === 'touch') return;
+  heroPointer = event;
+  if (heroFrame) return;
+  heroFrame = requestAnimationFrame(() => {
+    heroFrame = 0;
+    const rect = heroArt.getBoundingClientRect();
+    const x = heroPointer.clientX - rect.left, y = heroPointer.clientY - rect.top;
+    hero.classList.toggle('hero-lit', x >= 0 && x <= rect.width && y >= 0 && y <= rect.height);
+    heroArt.style.setProperty('--hero-x', `${x}px`);
+    heroArt.style.setProperty('--hero-y', `${y}px`);
+  });
+});
+hero.addEventListener('pointerleave', () => {
+  cancelAnimationFrame(heroFrame);
+  heroFrame = 0;
+  hero.classList.remove('hero-lit');
+});
+
 ScoutWorkshop.init({
   getSkills: allSkills, skillTitle: skillDisplayTitle, skillPurpose: skillDisplayPurpose,
   getResources: () => RESOURCES, getSuites: () => Object.values(RAW_DATA.suites), openSuite,
@@ -4010,7 +4225,7 @@ if (location.protocol === 'https:' || ['localhost','127.0.0.1'].includes(locatio
   const refreshVisibleRadar = () => {
     if (document.hidden) return;
     updateRadarClock();
-    if (ui.view === 'radar' && Date.now() - radarPollAt >= 5 * 60 * 1000) fetchLiveGithubRadar(true);
+    if (ui.view === 'explore' && Date.now() - radarPollAt >= 5 * 60 * 1000) fetchLiveGithubRadar(true);
   };
   window.addEventListener('focus', refreshVisibleRadar);
   document.addEventListener('visibilitychange', refreshVisibleRadar);

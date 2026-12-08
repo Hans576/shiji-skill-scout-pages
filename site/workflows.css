@@ -2,15 +2,14 @@
   --wf-line: var(--primary-border);
   --wf-step-size: 2.25rem;
   display: grid;
+  grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+  align-items: start;
   gap: 1rem;
   width: 100%;
   min-width: 0;
 }
 
-.wf-workspace button:focus-visible,
-.wf-workspace input:focus-visible,
-.wf-workspace a:focus-visible,
-.wf-reference-library summary:focus-visible {
+:where(.wf-workspace, .wf-dialog) :is(button, input, select, a, summary):focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
@@ -25,14 +24,34 @@
   flex-wrap: wrap;
 }
 
-.wf-toolbar { justify-content: space-between; }
-.wf-toolbar .seg-group { flex-wrap: wrap; }
+.wf-chooser {
+  position: sticky;
+  top: 1rem;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  max-height: calc(100vh - 2rem);
+  min-width: 0;
+  padding: .75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.wf-toolbar { padding-bottom: .75rem; }
+.wf-toolbar button { width: 100%; }
 
 .wf-choices {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr));
-  gap: .6rem;
+  align-content: start;
+  gap: .7rem;
+  overflow-y: auto;
+  margin: 0 -.25rem;
+  padding: .25rem;
 }
+
+.wf-choice-group { display: grid; align-content: start; gap: .32rem; min-width: 0; }
+.wf-choice-group h3 { margin: 0 0 .15rem; color: var(--text-secondary); font-size: .75rem; }
+.wf-choice-empty { margin: 0; color: var(--text-secondary); font-size: .78rem; }
 
 .wf-choice {
   display: flex;
@@ -40,12 +59,12 @@
   justify-content: space-between;
   gap: .6rem;
   min-width: 0;
-  padding: .65rem .8rem;
+  padding: .52rem .56rem;
   text-align: left;
   font: inherit;
   color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
@@ -60,6 +79,8 @@
 .wf-choice strong { overflow-wrap: anywhere; font-size: .86rem; }
 .wf-choice span { white-space: nowrap; color: var(--text-secondary); font-size: .76rem; }
 
+.wf-editor { display: grid; gap: .8rem; min-width: 0; }
+
 .wf-main {
   min-width: 0;
   padding: clamp(.75rem, 2vw, 1.4rem);
@@ -71,7 +92,7 @@
 
 .wf-header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 1rem;
   padding-bottom: 1rem;
@@ -96,7 +117,6 @@
 }
 
 .wf-name-block .wf-header-actions { margin-top: .75rem; }
-.wf-export-actions { justify-content: flex-end; }
 
 .wf-metadata-form {
   display: grid;
@@ -107,6 +127,7 @@
 .wf-field span { font-size: .79rem; font-weight: 600; color: var(--text-secondary); }
 
 .wf-field input,
+.wf-field select,
 .wf-picker-search input {
   display: block;
   width: 100%;
@@ -244,6 +265,10 @@ button.wf-tool-name { cursor: pointer; }
 a.wf-tool-name:hover,
 button.wf-tool-name:hover { color: var(--primary); text-decoration: underline; }
 
+.wf-tool-missing { background: var(--amber-soft); border-color: var(--amber-border); }
+.wf-tool-missing .wf-tool-name { color: var(--text); }
+.wf-tool-missing code { margin-left: .35rem; font: inherit; color: var(--text-secondary); }
+
 .wf-step-note {
   margin: 0;
   font-size: .85rem;
@@ -329,6 +354,31 @@ button.wf-tool-name:hover { color: var(--primary); text-decoration: underline; }
 .wf-picker-row small { display: block; overflow-wrap: anywhere; }
 .wf-picker-row small { margin-top: .16rem; color: var(--text-secondary); }
 
+.wf-dialog { max-height: min(85dvh, 42rem); }
+.wf-dialog [hidden] { display: none; }
+.wf-dialog-form,
+.wf-dialog-form [data-wf-attach-targets] { display: grid; gap: .7rem; }
+.wf-dialog-form p { margin: 0; font-size: .87rem; color: var(--text-secondary); }
+.wf-dialog-form .wf-attach-skill { color: var(--text); font-size: .96rem; font-weight: 700; overflow-wrap: anywhere; }
+.wf-dialog-form .wf-form-feedback { color: var(--text-secondary); }
+.wf-form-feedback:empty { display: none; }
+.wf-dialog-actions { display: flex; gap: .45rem; justify-content: flex-end; flex-wrap: wrap; padding-top: .4rem; }
+.wf-dialog-actions button:disabled { opacity: .55; cursor: default; }
+.wf-share-name { overflow-wrap: anywhere; }
+.wf-share-name p { margin-top: .2rem; }
+.wf-share-option,
+.wf-share-omitted { padding: .6rem .7rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.wf-share-omitted { background: var(--amber-soft); border-color: var(--amber-border); }
+.wf-share-option label { display: flex; align-items: center; gap: .4rem; font-size: .88rem; font-weight: 650; }
+.wf-share-option input { accent-color: var(--primary); }
+.wf-dialog summary { color: var(--text-secondary); font-size: .83rem; cursor: pointer; }
+.wf-share-option summary { margin-top: .3rem; }
+.wf-preview-list { display: grid; gap: .35rem; margin: .35rem 0 0; padding-left: 1.1rem; font-size: .82rem; }
+.wf-preview-list li { min-width: 0; overflow-wrap: anywhere; }
+.wf-preview-list strong,
+.wf-preview-list span { display: block; }
+.wf-preview-list span { color: var(--text-secondary); white-space: pre-wrap; }
+
 .wf-sr-only {
   position: absolute;
   width: 1px;
@@ -341,9 +391,11 @@ button.wf-tool-name:hover { color: var(--primary); text-decoration: underline; }
   border: 0;
 }
 
-@media (max-width: 980px) {
-  .wf-header { grid-template-columns: minmax(0,1fr); }
-  .wf-export-actions { justify-content: flex-start; }
+@media (max-width: 760px) {
+  .wf-workspace { grid-template-columns: minmax(0, 1fr); }
+  .wf-chooser { position: static; max-height: none; }
+  .wf-toolbar button { width: auto; }
+  .wf-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 13rem; }
 }
 
 @media (max-width: 600px) {
@@ -352,4 +404,7 @@ button.wf-tool-name:hover { color: var(--primary); text-decoration: underline; }
   .wf-step-card { padding: .58rem; }
   .wf-step-actions { gap: .3rem; }
   .wf-add-next { margin-left: calc(var(--wf-step-size) + .4rem); }
+  .wf-chooser .wf-choice,
+  .wf-dialog :is(button, select) { min-height: 40px; }
+  .wf-choice { flex-wrap: wrap; gap: .1rem .4rem; }
 }

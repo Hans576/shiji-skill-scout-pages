@@ -58,7 +58,7 @@
 
   function current() {
     const rows = state.tab === 'preset' ? presets : workflows();
-    return rows.find(row => row.id === state.selected) || rows[0];
+    return rows.find(row => row.id === state.selected) || rows[0] || presets[0] || workflows()[0];
   }
 
   function makeStep() {
@@ -93,6 +93,24 @@
     return updateWorkflow(workflowId, workflow => ({
       ...workflow, steps:workflow.steps.map(step => step.id === stepId ? transform(step) : step)
     }));
+  }
+
+  function attachmentStatus(step, key, target) {
+    if (!step) return 'missing';
+    if (step[key].includes(target)) return 'duplicate';
+    if (step[key].length >= (key === 'skillIds' ? 2 : 1)) return 'full';
+    return '';
+  }
+
+  function attachToStep(workflowId, stepId, key, target) {
+    const workflow = workflows().find(row => row.id === workflowId);
+    const step = workflow?.steps.find(row => row.id === stepId);
+    const status = attachmentStatus(step,key,target);
+    if (status) return status;
+    const eligible = key === 'skillIds' ? skillList().some(row => row.id === target) :
+      resourceList().some(row => allowedUrl(row.url) === target);
+    if (!eligible) return 'missing';
+    return updateStep(workflowId,stepId,row => ({...row,[key]:[...row[key],target]})) ? '' : 'save-failed';
   }
 
   function skillList() {
@@ -178,20 +196,30 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function share(workflow) {
+  function sharePreview(workflow) {
     const items = new Map(skillList().map(row => [row.id,row]));
-    let removed = 0;
-    const steps = workflow.steps.map(step => ({
-      ...step, skillIds:step.skillIds.filter(id => {
+    const omitted = [];
+    const steps = workflow.steps.map((step,index) => ({
+      id:step.id, title:step.title, note:step.note || '', resourceUrls:step.resourceUrls.map(allowedUrl).filter(Boolean),
+      skillIds:step.skillIds.filter(id => {
         const skill = items.get(id);
-        const eligible = Boolean(skill && !skill._private && skill.trustTier !== 'private');
-        if (!eligible) removed++;
-        return eligible;
+        if (!skill || skill._private || skill.trustTier === 'private') {
+          omitted.push({index, step:step.title, label:skill ? (skill.name || skillTitle(skill)) : id,
+            reason:skill ? '私人 Skill' : '当前目录找不到'});
+          return false;
+        }
+        return true;
       })
     }));
+    return {omitted, workflow:{id:workflow.id, name:workflow.name, description:workflow.description, isPreset:false, steps}};
+  }
+
+  function share(preview, {notes, resources}) {
+    const workflow = preview.workflow;
+    const steps = workflow.steps.map(step => ({...step, note:notes ? step.note : '', resourceUrls:resources ? step.resourceUrls : []}));
     const filename = workflow.name.replace(/[\\/<>:"|?*]/g, '').slice(0,60) || '工作流';
-    integration.download({ app:shareApp, version:1, workflow:{...workflow, steps, isPreset:false} }, filename + '-分享模板.json');
-    integration.notify(removed ? '模板已导出，已略过 ' + removed + ' 个私人或缺失的 Skill' : '已导出分享模板');
+    integration.download({ app:shareApp, version:1, workflow:{...workflow, steps} }, filename + '-分享模板.json');
+    integration.notify(preview.omitted.length ? '模板已导出，已略过 ' + preview.omitted.length + ' 个私人或缺失的 Skill' : '已导出分享模板');
   }
 
   function importTemplate(data) {
@@ -205,7 +233,9 @@
     }
     if (!save([...workflows(),workflow], true)) return false;
     open(workflow.id);
-    integration.notify('工作流已导入');
+    const available = new Set(skillList().map(skill => skill.id));
+    const missing = workflow.steps.flatMap(step => step.skillIds).filter(id => !available.has(id)).length;
+    integration.notify(missing ? '工作流已导入，' + missing + ' 处 Skill 待补齐' : '工作流已导入');
     return true;
   }
 
@@ -218,14 +248,172 @@
     return '<button type="button" class="btn btn-' + kind + ' btn-xs" data-wf-action="' + command + '" ' + extra + '>' + esc(text) + '</button>';
   }
 
+  function showWorkflowDialog(title, content, trigger) {
+    if (document.querySelector('dialog[open]')) {
+      integration.notify('请先关闭当前弹窗');
+      return null;
+    }
+    const dialog = document.createElement('dialog');
+    const heading = makeId('wf-dialog');
+    dialog.className = 'wf-picker wf-dialog';
+    dialog.setAttribute('aria-labelledby',heading);
+    dialog.innerHTML = '<div class="wf-picker-inner"><header class="wf-picker-head"><h2 id="' + heading + '">' + esc(title) +
+      '</h2><button type="button" class="btn btn-ghost btn-xs" data-wf-close>关闭</button></header>' + content + '</div>';
+    dialog.querySelector('[data-wf-close]').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('keydown', event => {
+      if (event.key === 'Escape') event.stopPropagation();
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    });
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (trigger?.isConnected) trigger.focus({preventScroll:true});
+    }, {once:true});
+    document.body.append(dialog);
+    dialog.showModal();
+    return dialog;
+  }
+
+  function openSharePreview(workflow, trigger) {
+    const preview = sharePreview(workflow);
+    const noteItems = [], resourceItems = [];
+    preview.workflow.steps.forEach((step,index) => {
+      const stepName = '第 ' + (index + 1) + ' 步 · ' + step.title;
+      if (step.note.trim()) noteItems.push('<li><strong>' + esc(stepName) + '</strong><span>' + esc(step.note) + '</span></li>');
+      for (const url of step.resourceUrls) {
+        const safe = allowedUrl(url);
+        if (safe) resourceItems.push('<li><strong>' + esc(stepName) + '</strong><span>' + esc(safe) + '</span></li>');
+      }
+    });
+    const option = (name, label, items) => items.length ?
+      '<div class="wf-share-option"><label><input type="checkbox" name="' + name + '"> ' + label + '（' + items.length + ' 项）</label>' +
+      '<details><summary>查看内容</summary><ul class="wf-preview-list">' + items.join('') + '</ul></details></div>' : '';
+    const omittedItems = preview.omitted.map(item => '<li><strong>第 ' + (item.index + 1) + ' 步 · ' + esc(item.step) + '</strong><span>' +
+      esc(item.label) + ' · ' + esc(item.reason) + '</span></li>').join('');
+    const dialog = showWorkflowDialog('确认分享内容','<form class="wf-dialog-form">' +
+      '<div class="wf-share-name"><strong>' + esc(workflow.name) + '</strong>' +
+      (workflow.description ? '<p>' + esc(workflow.description) + '</p>' : '') + '</div>' +
+      '<p>模板包含工作流名称、说明、步骤标题和当前目录可用的公开 Skill。</p>' +
+      '<details><summary>查看步骤标题</summary><ol class="wf-preview-list">' + workflow.steps.map(step => '<li>' + esc(step.title) + '</li>').join('') + '</ol></details>' +
+      option('notes','包含我的补充要求',noteItems) + option('resources','包含参考链接',resourceItems) +
+      (omittedItems ? '<div class="wf-share-omitted"><strong>以下 Skill 不会导出</strong><ul class="wf-preview-list">' + omittedItems + '</ul></div>' : '') +
+      '<div class="wf-dialog-actions"><button class="btn btn-primary btn-sm" type="submit">导出分享模板</button></div></form>',trigger);
+    dialog?.addEventListener('submit', event => {
+      event.preventDefault();
+      const selected = new FormData(event.target);
+      share(preview,{notes:selected.has('notes'), resources:selected.has('resources')});
+      dialog.close();
+    });
+  }
+
+  function openSkillAttach(skillId, trigger) {
+    const skill = skillList().find(row => row.id === skillId);
+    if (!skill) {
+      integration?.notify('当前目录找不到这个 Skill');
+      return false;
+    }
+    const rows = workflows();
+    const dialog = showWorkflowDialog('添加到工作流','<form class="wf-dialog-form" data-wf-attach-form>' +
+      '<p class="wf-attach-skill">' + esc(skillTitle(skill)) + '</p>' +
+      '<div data-wf-attach-targets></div><p class="wf-form-feedback" data-wf-attach-status role="status"></p>' +
+      '<div class="wf-dialog-actions"><button type="button" class="btn btn-secondary btn-sm" data-wf-attach-switch>' +
+      '新建工作流</button><button type="submit" class="btn btn-primary btn-sm" data-wf-attach-submit>添加 Skill</button></div></form>',trigger);
+    if (!dialog) return false;
+    const form = dialog.querySelector('form');
+    const targets = form.querySelector('[data-wf-attach-targets]');
+    const feedback = form.querySelector('[data-wf-attach-status]');
+    const switchButton = form.querySelector('[data-wf-attach-switch]');
+    const submit = form.querySelector('[data-wf-attach-submit]');
+    let creating = !rows.length;
+    let selectedId = rows.some(row => row.id === current()?.id) ? current().id : rows[0]?.id;
+
+    function fillSteps() {
+      const steps = workflows().find(row => row.id === selectedId)?.steps || [];
+      const options = steps.map((step,index) => {
+        const status = attachmentStatus(step,'skillIds',skillId);
+        const suffix = status === 'duplicate' ? '（已添加）' : status === 'full' ? '（已满）' : '';
+        const label = '第 ' + (index + 1) + ' 步 · ' + step.title + suffix;
+        return '<option value="' + esc(step.id) + '"' + (status ? ' disabled' : '') + '>' + esc(label) + '</option>';
+      });
+      form.elements.stepId.innerHTML = '<option value="">选择要添加的步骤</option>' + options.join('');
+      const available = steps.some(step => !attachmentStatus(step,'skillIds',skillId));
+      form.elements.stepId.disabled = !available;
+      submit.disabled = !available;
+      feedback.textContent = available ? '' : (steps.length ? '这个工作流暂时没有可添加的步骤。' : '这个工作流还没有步骤。');
+    }
+
+    function renderTargets() {
+      switchButton.hidden = !rows.length;
+      switchButton.textContent = creating ? '使用已有工作流' : '新建工作流';
+      submit.textContent = creating ? '创建并添加 Skill' : '添加 Skill';
+      submit.disabled = false;
+      feedback.textContent = '';
+      if (creating) {
+        targets.innerHTML = field('新工作流名称',skillTitle(skill) + '工作流','name="newWorkflowName" required') +
+          '<p>这个 Skill 会加入第一步。</p>';
+        form.elements.newWorkflowName.focus();
+        return;
+      }
+      targets.innerHTML = '<label class="wf-field"><span>工作流</span><select name="workflowId">' + rows.map(row =>
+        '<option value="' + esc(row.id) + '">' + esc(row.name) + '</option>').join('') + '</select></label>' +
+        '<label class="wf-field"><span>添加到哪一步</span><select name="stepId" required></select></label>';
+      form.elements.workflowId.value = selectedId;
+      fillSteps();
+      form.elements.workflowId.focus();
+    }
+
+    switchButton.addEventListener('click', () => {
+      creating = !creating;
+      renderTargets();
+    });
+    form.addEventListener('change', event => {
+      if (event.target.name !== 'workflowId') return;
+      selectedId = event.target.value;
+      fillSteps();
+    });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const values = new FormData(form);
+      let name, step;
+      if (creating) {
+        name = values.get('newWorkflowName').trim();
+        if (!name) { feedback.textContent = '请填写工作流名称。'; return; }
+        if (!skillList().some(row => row.id === skillId)) { feedback.textContent = '当前目录找不到这个 Skill。'; return; }
+        step = {...makeStep(), title:'使用 ' + skillTitle(skill), skillIds:[skillId]};
+        const workflow = {id:makeId('wf_custom'), name, description:'', isPreset:false, steps:[step]};
+        if (!save([...workflows(),workflow],true)) { feedback.textContent = '保存失败，请重试。'; return; }
+      } else {
+        const id = values.get('stepId');
+        const workflow = workflows().find(row => row.id === selectedId);
+        name = workflow?.name;
+        step = workflow?.steps.find(row => row.id === id);
+        const error = attachToStep(selectedId,id,'skillIds',skillId);
+        if (error) {
+          fillSteps();
+          feedback.textContent = {duplicate:'这一步已有该 Skill。',full:'这一步已添加两个 Skill。',missing:'这个步骤或 Skill 已不可用。',
+            'save-failed':'保存失败，请重试。'}[error];
+          return;
+        }
+      }
+      state.dirty = true;
+      if (state.host?.firstElementChild?.classList.contains('wf-workspace')) draw();
+      dialog.close();
+      integration.notify('已添加到「' + name + '」的「' + step.title + '」');
+    });
+    renderTargets();
+    return true;
+  }
+
   function renderStep(workflow, step, index, byId) {
     const editable = !workflow.isPreset;
     const number = String(index + 1).padStart(2,'0');
     const skills = step.skillIds.map(id => {
       const skill = byId.get(id);
-      return '<li class="wf-tool">' +
+      return '<li class="wf-tool' + (skill ? '' : ' wf-tool-missing') + '">' +
         (skill ? '<button type="button" class="wf-tool-name" data-wf-action="inspect" data-target="' + esc(id) + '">' + esc(skillTitle(skill)) + '</button>' +
-          (integration.stars?.(skill) || '') : '<span class="wf-tool-name">未找到 · ' + esc(id) + '</span>') +
+          (integration.stars?.(skill) || '') : '<span class="wf-tool-name">缺少 Skill <code>' + esc(id) + '</code></span>') +
         (editable ? action('移除','remove-skill',{extra:'data-target="' + esc(id) + '" aria-label="移除 ' + esc(skill ? skillTitle(skill) : id) + '"'}) : '') + '</li>';
     }).join('');
     const resources = step.resourceUrls.map(url => {
@@ -266,22 +454,23 @@
       ).join('') + '</ul>' : '') + '</div></details>';
   }
 
+  function workflowChoices(rows, label, selected) {
+    return '<div class="wf-choice-group"><h3>' + esc(label) + '</h3>' + (rows.length ? rows.map(row =>
+      '<button type="button" class="wf-choice" data-wf-action="choose" data-target="' + esc(row.id) + '" aria-pressed="' + (row.id === selected) + '">' +
+      '<strong>' + esc(row.name) + '</strong><span>' + row.steps.length + ' 步</span></button>'
+    ).join('') : '<p class="wf-choice-empty">暂无工作流</p>') + '</div>';
+  }
+
   function viewMarkup() {
     const workflow = current();
-    const rows = state.tab === 'preset' ? presets : workflows();
     const editable = Boolean(workflow && !workflow.isPreset);
     const editing = editable && state.editing === workflow.id;
     const byId = new Map(workflow ? skillList().map(skill => [skill.id, skill]) : []);
     return '<section class="wf-workspace" aria-label="工作流工坊">' +
-      '<div class="wf-toolbar"><div class="seg-group" aria-label="工作流来源">' +
-      action('官方预设模板','tab',{kind:state.tab === 'preset' ? 'primary' : 'secondary',extra:'data-target="preset" aria-pressed="' + (state.tab === 'preset') + '"'}) +
-      action('我创建的工作流','tab',{kind:state.tab === 'custom' ? 'primary' : 'secondary',extra:'data-target="custom" aria-pressed="' + (state.tab === 'custom') + '"'}) +
-      '</div>' + action('＋ 新建工作流','create',{kind:'primary'}) + '</div>' +
-      (rows.length ? '<nav class="wf-choices" aria-label="选择工作流">' + rows.map(row =>
-        '<button type="button" class="wf-choice" data-wf-action="choose" data-target="' + esc(row.id) + '" aria-pressed="' + (row.id === workflow.id) + '">' +
-        '<strong>' + esc(row.name) + '</strong><span>' + row.steps.length + ' 步</span></button>'
-      ).join('') + '</nav>' : '') +
-      (workflow ? '<section class="wf-main"><header class="wf-header">' +
+      '<nav class="wf-chooser" aria-label="选择工作流"><div class="wf-toolbar">' +
+      action('＋ 新建工作流','create',{kind:'primary'}) + '</div><div class="wf-choices">' +
+      workflowChoices(workflows(),'我创建的工作流',workflow?.id) + workflowChoices(presets,'官方预设模板',workflow?.id) + '</div></nav>' +
+      '<div class="wf-editor">' + (workflow ? '<section class="wf-main"><header class="wf-header">' +
         (editing ? '<form class="wf-metadata-form" data-wf-form>' +
           field('工作流名称',workflow.name,'name="workflowName" required') +
           field('适用场景',workflow.description,'name="workflowDescription"','一句话说明适合什么任务') +
@@ -293,12 +482,12 @@
             action('复制一份自己改','clone',{kind:'secondary'})) + '</div></div>') +
         '<div class="wf-header-actions wf-export-actions" aria-label="导出工作流">' +
         action('复制整套指令给 AI','copy',{kind:'primary'}) + action('导出组合 SKILL.md','markdown',{kind:'secondary'}) +
-        action('导出分享模板','share',{kind:'secondary'}) + '</div></header>' +
+        action('预览并分享','share',{kind:'secondary'}) + '</div></header>' +
         (workflow.steps.length ? '<ol class="wf-timeline">' + workflow.steps.map((step,index) => renderStep(workflow,step,index,byId)).join('') + '</ol>' :
           '<p class="wf-empty">还没有步骤，先添加一步。</p>') +
         (editable ? '<div class="wf-add-next">' + action('＋ 添加下一步','add-step',{kind:'secondary'}) + '</div>' : '') + '</section>' :
         '<div class="wf-empty">这里会显示你创建和导入的工作流。</div>') +
-      renderLibrary() +
+      renderLibrary() + '</div>' +
       '<dialog class="wf-picker" aria-labelledby="wf-picker-title"><div class="wf-picker-inner">' +
       '<header class="wf-picker-head"><h2 id="wf-picker-title"></h2>' + action('关闭','close-picker') + '</header>' +
       '<label class="wf-picker-search"><span class="wf-sr-only">搜索可添加的项目</span><input type="search" data-wf-picker-search></label>' +
@@ -364,6 +553,7 @@
   }
 
   function openPicker(kind, stepId, button) {
+    if (document.querySelector('dialog[open]')) return;
     const dialog = state.host.querySelector('.wf-picker');
     state.picker = {kind,stepId,trigger:button};
     dialog.querySelector('h2').textContent = kind === 'resource' ? '添加参考网站' : '添加 Skill';
@@ -421,13 +611,6 @@
     const {wfAction:command,target} = button.dataset;
     const workflow = current();
     const stepId = button.closest('[data-wf-step]')?.dataset.wfStep;
-    if (command === 'tab') {
-      state.tab = target;
-      state.selected = '';
-      state.editing = '';
-      draw('[data-wf-action="tab"][aria-pressed="true"]');
-      return;
-    }
     if (command === 'choose' && open(target)) {
       draw('[data-wf-action="choose"][aria-pressed="true"]');
       return;
@@ -447,7 +630,7 @@
     if (!workflow) return;
     if (command === 'copy') { integration.copy(textSteps(workflow,false),'已复制整套工作流指令'); return; }
     if (command === 'markdown') { downloadMarkdown(markdownFor(workflow)); return; }
-    if (command === 'share') { share(workflow); return; }
+    if (command === 'share') { openSharePreview(workflow,button); return; }
     if (workflow.isPreset) return;
 
     if (command === 'edit' || command === 'cancel-edit') {
@@ -477,17 +660,10 @@
     if (command === 'attach') {
       const picker = state.picker;
       if (!picker) return;
-      const step = workflow.steps.find(row => row.id === picker.stepId);
-      if (!step) return;
-      const resources = picker.kind === 'resource';
-      const key = resources ? 'resourceUrls' : 'skillIds';
-      const limit = resources ? 1 : 2;
-      const eligible = resources ? resourceList().some(row => allowedUrl(row.url) === target) :
-        skillList().some(row => row.id === target);
-      if (eligible && step[key].length < limit && !step[key].includes(target) &&
-          updateStep(workflow.id,step.id,row => ({...row,[key]:[...row[key],target]}))) {
+      const key = picker.kind === 'resource' ? 'resourceUrls' : 'skillIds';
+      if (!attachToStep(workflow.id,picker.stepId,key,target)) {
         state.host.querySelector('.wf-picker').close();
-        draw(scopedSelector(step.id,'input'));
+        draw(scopedSelector(picker.stepId,'input'));
       }
       return;
     }
@@ -520,7 +696,7 @@
 
   globalThis.ScoutWorkshop = Object.freeze({
     init: options => { integration = options; },
-    render, open, count: () => presets.length + workflows().length, search, importTemplate, validateWorkflows,
+    render, open, openSkillAttach, count: () => presets.length + workflows().length, search, importTemplate, validateWorkflows,
     shareApp
   });
 })();

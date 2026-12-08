@@ -1,0 +1,85 @@
+#filter-region:not(.is-discovery) .discovery-hero-only { display: none; }
+
+.is-discovery .discovery-search-shell {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  min-height: 190px;
+  padding: 28px 32px;
+  margin-bottom: 14px;
+  overflow: hidden;
+  border: 1px solid #40345e;
+  border-radius: 17px;
+  background: #1a1232;
+  color: #fbf5e9;
+}
+
+.discovery-hero-art {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  width: min(510px, 50%);
+  pointer-events: none;
+  background: url('./discovery-compass.webp') center right / cover no-repeat;
+  mask-image: linear-gradient(to right, transparent, #000 24%);
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .discovery-hero-art::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    background: radial-gradient(circle 115px at var(--hero-x, 75%) var(--hero-y, 46%), #8e82ff66, transparent);
+    mix-blend-mode: screen;
+    transition: opacity 200ms ease;
+  }
+
+  .discovery-search-shell.hero-lit .discovery-hero-art::after { opacity: 1; }
+}
+
+.is-discovery .discovery-search-content { width: min(585px, 61%); min-width: 0; }
+.discovery-hero-title {
+  margin: 0 0 16px;
+  color: #fbf5e9;
+  font: 700 clamp(32px, 3.45vw, 49px)/1.16 'Songti SC', 'Noto Serif CJK SC', 'SimSun', serif;
+  letter-spacing: .025em;
+}
+
+#filter-region.is-discovery .discovery-search-shell .search-bar-wrap { margin: 0; flex-wrap: nowrap; gap: 8px; }
+#filter-region.is-discovery .discovery-search-shell #search-input {
+  min-height: 47px;
+  border-color: #f0e7e2;
+  background: #fbf7ef;
+  color: #211b34;
+  box-shadow: none;
+  font-size: 15px;
+}
+
+#filter-region.is-discovery .discovery-search-shell #search-input::placeholder { color: #695e77; opacity: 1; }
+#filter-region.is-discovery .discovery-search-shell #search-input:focus { outline: 2px solid #9586ff; outline-offset: 2px; }
+.is-discovery .discovery-search-shell .search-input-box svg { color: #594e6c; }
+.is-discovery .discovery-search-shell .search-clear { color: #594e6c; background: #eee6f0; }
+.discovery-hero-submit {
+  min-width: 78px;
+  min-height: 47px;
+  border: 1px solid #6f62ff;
+  border-radius: 9px;
+  background: #4535ef;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.discovery-hero-submit:hover { background: #5142f1; }
+.discovery-hero-submit:focus-visible { outline: 2px solid #b0a3ff; outline-offset: 2px; }
+
+@media (max-width: 700px) {
+  .is-discovery .discovery-search-shell { min-height: 133px; padding: 20px 15px; border-radius: 13px; }
+  .is-discovery .discovery-search-content { width: 100%; }
+  .discovery-hero-title { margin-bottom: 11px; font-size: 29px; }
+  .discovery-hero-art { opacity: .45; width: 60%; }
+  .discovery-hero-submit { min-width: 55px; font-size: 14px; }
+  #filter-region.is-discovery .discovery-search-shell #search-input { padding-inline: 35px 44px; font-size: 13px; }
+}
