@@ -11,21 +11,20 @@
   overflow: hidden;
   border: 1px solid #46416b;
   border-radius: 17px;
-  background: radial-gradient(ellipse at 80% 46%, #23385a 0, #201b46 35%, transparent 68%),
-    linear-gradient(106deg, #1b1534 22%, #18152e 69%, #11182d);
+  background: radial-gradient(ellipse at 48% 92%, #243555 0, transparent 72%),
+    linear-gradient(108deg, #1b1735, #211a42 48%, #121d34);
   color: #fbf5e9;
 }
 
 .discovery-hero-art {
   position: absolute;
-  z-index: -1;
+  z-index: 0;
   inset: 0;
   pointer-events: none;
-  mask-image: linear-gradient(90deg, transparent, #000 64%);
 }
 
 .discovery-hero-art:not(.is-rendered) {
-  background: url('./discovery-compass.webp') center right / auto 100% no-repeat;
+  background: radial-gradient(circle, #a3adfa55 0.8px, transparent 1.4px) 0 0 / 20px 20px;
 }
 
 .discovery-hero-art canvas {
@@ -34,12 +33,13 @@
   height: 100%;
 }
 
-.is-discovery .discovery-search-content { width: min(585px, 61%); min-width: 0; }
+.is-discovery .discovery-search-content { position: relative; z-index: 1; width: min(585px, 61%); min-width: 0; }
 .discovery-hero-title {
   margin: 0 0 16px;
   color: #fbf5e9;
   font: 700 clamp(32px, 3.45vw, 49px)/1.16 'Songti SC', 'Noto Serif CJK SC', 'SimSun', serif;
   letter-spacing: .025em;
+  text-shadow: 0 1px 5px #151128, 0 0 16px #151128;
 }
 
 #filter-region.is-discovery .discovery-search-shell .search-bar-wrap { margin: 0; flex-wrap: nowrap; gap: 8px; }

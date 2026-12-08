@@ -1,110 +1,157 @@
 (() => {
   const art = document.querySelector('.discovery-hero-art');
+  const title = art?.parentElement.querySelector('.discovery-hero-title');
   const canvas = art?.querySelector('canvas');
   const ctx = canvas?.getContext('2d');
   if (!ctx) return;
 
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const finePointer = matchMedia('(any-pointer: fine)');
   const pointer = {x:0, y:0, active:false};
   const field = {x:0, y:0, strength:0};
-  const colors = ['#8e9aff','#aab5ff','#9cc8ff','#83ddd9','#aaf6e6','#e0efff'];
-  let width = 0, height = 0, frame = 0, visible = false, time = 0;
-  const points = [];
-  for (let row = -15; row <= 15; row++) {
-    for (let col = -29; col <= 29; col++) {
-      const x = col / 29, y = row / 15;
-      if (Math.abs(x) ** 0.59 + Math.abs(y) ** 0.62 > 1.04) continue;
-      const phase = ((row + 15) * 31 + (col + 29) * 17) % 83 / 83;
-      points.push({x, y, phase, color:Math.min(3,Math.floor((x - y + 2) * 1.25))});
-    }
+  const baseColors = ['#777cc8','#9c98e3','#73bad1'];
+  const litColors = ['#8fa8ff','#71e5e9','#d0fff4'];
+  const sample = value => ((value * 181 + 83) % 577) / 577;
+  let width = 0, height = 0, time = 0, lastFrame = 0, frame = 0, visible = false;
+  let points = [], titleBounds;
+
+  function seedPoints() {
+    const columns = Math.min(88, Math.ceil(width / 22));
+    const rows = Math.ceil(height / 15);
+    points = Array.from({length:columns * rows}, (_, index) => {
+      const phase = sample(index);
+      return {
+        x: (index % columns + .16 + phase * .65) * width / columns,
+        y: (Math.floor(index / columns) + .16 + sample(index * 13) * .65) * height / rows,
+        phase,
+        lane: Math.floor(sample(index * 7) * baseColors.length)
+      };
+    });
   }
 
-  function draw() {
-    const compact = width < 620;
-    const cx = width * (compact ? .83 : .79), cy = height * .49;
-    const rx = Math.min(width * .36, height * 1.62), ry = height * .63;
-    const pulse = Math.sin(time * .62);
-    const dx = field.strength * (field.x - cx) * .13;
-    const dy = field.strength * (field.y - cy) * .17;
-    ctx.clearRect(0, 0, width, height);
-
-    const glow = ctx.createRadialGradient(cx + dx, cy + dy, 0, cx + dx, cy + dy, rx * .75);
-    glow.addColorStop(0, '#55e7d337');
-    glow.addColorStop(.34, '#5764f545');
-    glow.addColorStop(1, '#292a7900');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, width, height);
-
-    for (let orbit = 0; orbit < 3; orbit++) {
-      const angle = -.26 + orbit * .19;
-      const a = rx * (.68 + orbit * .18), b = ry * (.34 + orbit * .13);
-      const x = cx + dx * (.58 + orbit * .1), y = cy + dy * .8;
-      ctx.beginPath();
-      ctx.ellipse(x,y,a,b,angle,0,Math.PI*2);
-      ctx.strokeStyle = ['#a9beff3c','#7eced644','#818fee35'][orbit];
-      ctx.setLineDash(orbit === 1 ? [1,5] : []);
-      ctx.stroke();
-      const t = time * (.32 + orbit * .07) + orbit * 2 + .65;
-      const ox = Math.cos(t)*a, oy = Math.sin(t)*b;
-      ctx.beginPath();
-      ctx.arc(x + ox*Math.cos(angle) - oy*Math.sin(angle),y + ox*Math.sin(angle) + oy*Math.cos(angle),1.7,0,Math.PI*2);
-      ctx.fillStyle = colors[4 + orbit % 2];
-      ctx.fill();
-    }
-    ctx.setLineDash([]);
-
-    const layers = colors.map(() => new Path2D());
-    for (const point of points) {
-      const ripple = Math.sin(time * 2 + point.x * 8 + point.y * 9 + point.phase);
-      const x = cx + point.x * rx + dx + ripple * (1.8 + 3 * field.strength);
-      const y = cy + point.y * ry + dy + Math.cos(time * 1.51 + point.x * 7) * 2.8;
-      const spread = field.strength ? Math.max(0,1 - Math.hypot(x - field.x,y - field.y) / 125) ** 2 * field.strength : 0;
-      const highlighted = point.phase > .84 || spread > .28;
-      const tone = highlighted ? 4 + Number(point.phase > .93) : point.color;
-      const shift = spread * 24;
-      const px = x + shift * Math.cos(point.phase * 6.28), py = y + shift * Math.sin(point.phase * 6.28);
-      const radius = .72 + point.phase * .72 + spread * 1.1 + pulse * .11;
-      layers[tone].moveTo(px + radius,py);
-      layers[tone].arc(px,py,radius,0,Math.PI*2);
-    }
-    layers.forEach((layer,color) => {
-      ctx.fillStyle = colors[color];
-      ctx.globalAlpha = color < 4 ? .78 : .96;
-      ctx.fill(layer);
+  function paintLayers(layers, colors, alpha) {
+    ctx.globalAlpha = alpha;
+    layers.forEach((path, index) => {
+      ctx.fillStyle = colors[index];
+      ctx.fill(path);
     });
     ctx.globalAlpha = 1;
   }
 
+  function dot(path, x, y, radius) {
+    path.moveTo(x + radius, y);
+    path.arc(x, y, radius, 0, Math.PI * 2);
+  }
+
+  function highlight(path, x, y, radius) {
+    if (titleBounds && x > titleBounds.left && x < titleBounds.right &&
+      y > titleBounds.top && y < titleBounds.bottom) return;
+    dot(path, x, y, radius);
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, width, height);
+    const radius = Math.min(190, height * .98, width * .44);
+    const strength = field.strength;
+    if (strength > .012) {
+      const light = ctx.createRadialGradient(field.x, field.y, 0, field.x, field.y, radius * 1.38);
+      light.addColorStop(0, '#487a9385');
+      light.addColorStop(.3, '#4966bb67');
+      light.addColorStop(.7, '#5149a033');
+      light.addColorStop(1, '#5149a000');
+      ctx.globalAlpha = strength;
+      ctx.fillStyle = light;
+      ctx.fillRect(0, 0, width, height);
+      ctx.globalAlpha = 1;
+    }
+
+    // Quiet currents join the edges of the backdrop, including under the heading.
+    for (let lane = 0; lane < 3; lane++) {
+      const level = height * (.24 + lane * .24);
+      const drift = Math.sin(time * .33 + lane * 1.8) * 9;
+      ctx.strokeStyle = ['#837dd529','#71c5d72a','#8f96ff25'][lane];
+      ctx.beginPath();
+      ctx.moveTo(0, level + 17 + drift);
+      ctx.bezierCurveTo(width * .3, level - 32, width * .64, level + 44 + drift, width, level - 19);
+      ctx.stroke();
+    }
+
+    const backdrop = baseColors.map(() => new Path2D());
+    const sparks = litColors.map(() => new Path2D());
+    for (const point of points) {
+      const x = point.x + Math.sin(time * .78 + point.phase * 6) * 3.2;
+      const y = point.y + Math.sin(time * .81 + point.x * .018 + point.phase) * 4.1;
+      const dx = field.x - x, dy = field.y - y;
+      const nearby = strength > .012 ? Math.max(0, 1 - Math.hypot(dx, dy) / radius) : 0;
+      const pull = nearby * strength * .52;
+      const drift = Math.sin(time * 2.6 + point.phase * 6) * pull * 12;
+      const px = x + dx * pull + drift;
+      const py = y + dy * pull - drift * .42;
+      const size = .54 + point.phase * .54;
+      dot(backdrop[point.lane], px, py, size);
+      if (nearby > .15) highlight(sparks[point.lane], px, py, size + nearby * 1.35);
+    }
+    paintLayers(backdrop, baseColors, .58);
+
+    if (strength > .012) {
+      // A local, moving cluster keeps the response visible even between grid points.
+      for (let index = 0; index < 51; index++) {
+        const energy = sample(index * 11);
+        const distance = radius * (.09 + energy * .69);
+        const angle = index * 2.39996 + time * (.6 + energy * .38);
+        const x = field.x + Math.cos(angle) * distance;
+        const y = field.y + Math.sin(angle) * distance * .54;
+        highlight(sparks[index % litColors.length], x, y, .85 + energy * .65);
+      }
+      paintLayers(sparks, litColors, strength * .93);
+    }
+  }
+
   function loop(now) {
     frame = 0;
-    time = now * .001;
-    field.strength += ((pointer.active ? 1 : 0) - field.strength) * .085;
-    field.x += (pointer.x - field.x) * .095;
-    field.y += (pointer.y - field.y) * .095;
+    const elapsed = lastFrame ? Math.min(32, now - lastFrame) : 16;
+    lastFrame = now;
+    time += elapsed * .001;
+    const follow = 1 - Math.exp(-elapsed / 37);
+    field.strength += ((pointer.active ? 1 : 0) - field.strength) * follow * .65;
+    field.x += (pointer.x - field.x) * follow;
+    field.y += (pointer.y - field.y) * follow;
     draw();
     schedule();
   }
 
   function schedule() {
-    const moving = visible && !document.hidden && !reducedMotion.matches && width && height;
+    const moving = visible && !document.hidden && !reducedMotion.matches && finePointer.matches && width && height;
     if (moving && !frame) frame = requestAnimationFrame(loop);
-    if (!moving && frame) { cancelAnimationFrame(frame); frame = 0; }
-    if (reducedMotion.matches && width && height) {
+    if (!moving) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      lastFrame = 0;
+    }
+    if ((reducedMotion.matches || !finePointer.matches) && width && height) {
       time = 0;
       field.strength = 0;
+      pointer.active = false;
       draw();
     }
   }
 
   new ResizeObserver(([entry]) => {
-    ({width,height} = entry.contentRect);
+    ({width, height} = entry.contentRect);
     if (width && height) {
       const scale = Math.min(devicePixelRatio || 1, 1.75);
       canvas.width = Math.round(width * scale);
       canvas.height = Math.round(height * scale);
-      ctx.setTransform(scale,0,0,scale,0,0);
-      field.x = pointer.x = width * .78;
-      field.y = pointer.y = height * .5;
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      if (title) {
+        const text = document.createRange();
+        text.selectNodeContents(title);
+        const bounds = text.getBoundingClientRect();
+        const area = art.getBoundingClientRect();
+        titleBounds = {left:bounds.left - area.left - 6, right:bounds.right - area.left + 6,
+          top:bounds.top - area.top - 3, bottom:bounds.bottom - area.top + 3};
+      }
+      seedPoints();
       draw();
       art.classList.add('is-rendered');
     }
@@ -113,11 +160,16 @@
   new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; schedule(); }).observe(art);
   document.addEventListener('visibilitychange', schedule);
   reducedMotion.addEventListener('change', schedule);
+  finePointer.addEventListener('change', schedule);
   art.parentElement.addEventListener('pointermove', event => {
-    if (event.pointerType === 'touch' || reducedMotion.matches) return;
+    if (event.pointerType === 'touch' || !finePointer.matches || reducedMotion.matches) return;
     const rect = art.getBoundingClientRect();
     pointer.x = event.clientX - rect.left;
     pointer.y = event.clientY - rect.top;
+    if (field.strength < .02) {
+      field.x = pointer.x;
+      field.y = pointer.y;
+    }
     pointer.active = true;
   });
   art.parentElement.addEventListener('pointerleave', () => { pointer.active = false; });
