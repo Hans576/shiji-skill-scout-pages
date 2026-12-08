@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>拾技 · Skill Scout — AI 技能发现与个人工作台</title>
   <link rel="stylesheet" href="./workflows.css?v=2">
-  <link rel="stylesheet" href="./discovery-hero.css?v=3">
+  <link rel="stylesheet" href="./discovery-hero.css?v=4">
   <link rel="icon" href="./scout-mark.svg" type="image/svg+xml">
-  <script src="./discovery-particles.js?v=2" defer></script>
+  <script src="./discovery-particles.js?v=3" defer></script>
   <style>
     :root {
       --bg: #F4F3EF;
@@ -964,6 +964,7 @@
   </aside>
 
   <main class="main">
+    <div class="discovery-hero-art" id="discovery-backdrop" aria-hidden="true" hidden><canvas></canvas></div>
     <header class="page-header">
       <div class="page-title-wrap">
         <h2 id="view-title">发现 Skill</h2>
@@ -975,7 +976,6 @@
 
     <section id="filter-region">
       <div class="discovery-search-shell" id="discovery-search-shell">
-        <div class="discovery-hero-art discovery-hero-only" aria-hidden="true"><canvas></canvas></div>
         <div class="discovery-search-content">
           <h2 class="discovery-hero-title discovery-hero-only">今天想做什么？</h2>
           <div class="search-bar-wrap">
@@ -3191,6 +3191,7 @@ function render(skipStarRefresh = false) {
   const bannerHost = document.getElementById('banner-host');
   const discoveryNav = document.getElementById('discovery-nav');
   const isDiscovery = ui.view === 'explore';
+  document.getElementById('discovery-backdrop').hidden = !isDiscovery;
   discoveryNav.hidden = !isDiscovery;
   const suite = ui.view === 'suites' ? RAW_DATA.suites[ui.suiteFocus] : null;
   const dedicated = {
