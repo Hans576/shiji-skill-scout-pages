@@ -17,9 +17,9 @@
 
 ## 批量补卡片文案
 
-运行 `node scripts/enrich-card-copy.mjs --report --json` 可列出目录中尚无完整文案的条目和来源。核对用途和可交付物后，将条目写成包含 `id`、`title`、`input`、`output`、`prompt` 的 JSON 数组，通过 `node scripts/enrich-card-copy.mjs --import copy.json` 写入卡片数据。标题最多 12 字，输入与产出各最多 15 字。口令只写可复制的具体任务。
+运行 `node scripts/enrich-card-copy.mjs --report --json` 可列出目录中尚无完整文案的条目和来源。核对用途和可交付物后，将条目写成包含 `id`、`title`、`input`、`output`、`prompt` 的 JSON 数组。可填 `inputTags`、`outputTags` 和 `role` 明确工作流衔接，再通过 `node scripts/enrich-card-copy.mjs --import copy.json` 写入卡片数据。标题 8–12 字，输入与产出各最多 15 字。口令只写可复制的具体任务。
 
-导入默认保留已补的条目。需要替换时加 `--replace`。运行 `node scripts/enrich-card-copy.mjs --check` 可检查整批文案格式。
+导入默认保留已补的条目。需要替换时加 `--replace`。运行 `node scripts/enrich-card-copy.mjs --check` 可检查整批文案格式。运行 `node scripts/enrich-card-copy.mjs --infer` 可导出目录里每个 Skill 的输入、产出、类型和角色推断，供下一轮补文案使用。带「以原文为准」的内容来自分类推断，审核会提示核对。
 
 ## 48 小时验收
 

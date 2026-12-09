@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>拾技 · Skill Scout — AI 技能发现与个人工作台</title>
-  <link rel="stylesheet" href="./workflows.css?v=2">
+  <link rel="stylesheet" href="./workflows.css?v=3">
   <link rel="stylesheet" href="./discovery-hero.css?v=4">
   <link rel="icon" href="./scout-mark.svg" type="image/svg+xml">
   <script src="./discovery-particles.js?v=4" defer></script>
@@ -1747,10 +1747,11 @@
 
 </script>
 <script src="./skill-labels.js?v=2"></script>
-<script src="./skill-card-copy.js?v=3"></script>
+<script src="./skill-card-copy.js?v=4"></script>
 <script src="./discovery.js?v=3"></script>
-<script src="./workflow-presets.js?v=1"></script>
-<script src="./workflows.js?v=2"></script>
+<script src="./workflow-presets.js?v=2"></script>
+<script src="./workflow-audit.js?v=1"></script>
+<script src="./workflows.js?v=3"></script>
 <script src="./live-github.js?v=1"></script>
 <script>
 const STORAGE_KEY = 'skill-scout.workbench.v3';
@@ -1772,6 +1773,7 @@ const DISCOVERY_PURPOSES = buildDiscoveryPurposes(PLAYBOOKS);
 const OVERLAPS = RAW_DATA.overlapGroups || [];
 const RESOURCES = RAW_DATA.resources || [];
 const OVERLAP_MAP = new Map(OVERLAPS.map(o => [o.id, o]));
+const OVERLAP_BY_SKILL = new Map(OVERLAPS.flatMap(group => group.memberIds.map(id => [id, group.id])));
 const COL_COLORS = ['#4338CA', '#0D9488', '#D97706', '#7C3AED', '#E11D48', '#0284C7'];
 
 const ICONS = {
@@ -1869,7 +1871,21 @@ function validateBackup(data) {
 function loadUserState() {
   try {
     persistedState = localStorage.getItem(STORAGE_KEY);
-    return persistedState === null ? defaultUserState() : validateBackup(JSON.parse(persistedState));
+    if (persistedState === null) return defaultUserState();
+    const original = JSON.parse(persistedState);
+    const migrated = validateBackup(original);
+    if (original.workflows?.some(row => !Array.isArray(row.stages))) {
+      try {
+        const next = JSON.stringify(migrated);
+        if (localStorage.getItem(STORAGE_KEY) === persistedState) {
+          localStorage.setItem(STORAGE_KEY,next);
+          persistedState = next;
+        }
+      } catch {
+        storageWarning = '工作流已在本页转换，浏览器暂时无法保存';
+      }
+    }
+    return migrated;
   } catch {
     protectSavedState = true;
     storageWarning = '原存档暂时不可读取，本页改动可先导出备份';
@@ -2467,9 +2483,7 @@ function skillDisplayTitle(skill) {
   const copy = !skill._private && getSkillCardCopy(skill);
   const title = typeof skill.titleZh === 'string' ? skill.titleZh.trim() : '';
   const plain = copy?.title || (/\p{Script=Han}/u.test(title) && !/^(?:原文已定位\s*·|用途待核实$)/.test(title) ? title : '');
-  const label = plain || (skill._private ? '个人新增 Skill' : (skill.categoryV2 || '查看 Skill 用途'));
-  const characters = Array.from(label);
-  return characters.length > 12 ? characters.slice(0,11).join('').trimEnd() + '…' : label;
+  return plain || (skill._private ? '个人新增 Skill' : (skill.categoryV2 || '查看 Skill 用途'));
 }
 
 function catalogSkillPurpose(skill) {
@@ -2516,7 +2530,7 @@ function skillPromptText(skill, forCopy = false) {
 
 function renderSkillPrompt(skill) {
   const prompt = skillPromptText(skill);
-  return prompt ? `<p class="skill-prompt" title="${esc(prompt)}"><span class="skill-prompt-copy"><strong>发给 AI</strong> ${esc(prompt)}</span></p>` : '';
+  return prompt ? `<p class="skill-prompt" title="${esc(prompt)}"><span class="skill-prompt-copy"><strong><span aria-hidden="true">💬</span> 发给 AI：</strong>${esc(prompt)}</span></p>` : '';
 }
 
 function renderSkillIO(skill) {
@@ -2577,6 +2591,7 @@ function renderSkillCard(skill, {batch = false, discovery = false} = {}) {
     <div class="card-actions">
       <div class="card-actions-left">
         <button class="btn btn-xs discovery-card-copy" data-copy-prompt="${id}">复制给 AI</button>
+        <button class="btn btn-ghost btn-xs" data-quick-workflow="${id}">＋ 工作流</button>
         <button class="btn btn-ghost btn-xs" data-open-inspector="${id}">查看详情</button>
       </div>
       ${skillSourceLink(skill)}
@@ -2713,7 +2728,7 @@ function referencedRadarIds() {
   return new Set([
     ...userState.savedIds,
     ...userState.collections.flatMap(collection => collection.items.map(item => item.id)),
-    ...(userState.workflows || []).flatMap(workflow => workflow.steps.flatMap(step => step.skillIds)),
+    ...(userState.workflows || []).flatMap(workflow => workflow.stages.flatMap(step => step.skillIds)),
     ...Object.keys(userState.notes || {}),
     ...Object.keys(userState.manualOverrides || {}),
   ]);
@@ -3411,6 +3426,7 @@ function render(skipStarRefresh = false) {
           <button class="star-btn ${saved ? 'saved' : ''}" data-save="${esc(s.id)}" aria-label="${saved ? '取消收藏' : '收藏'}" aria-pressed="${saved}">${saved ? ICONS.bookmarkFill : ICONS.bookmark}</button>
           <button class="btn btn-ghost btn-xs" data-open-inspector="${esc(s.id)}">查看详情</button>
           <button class="btn btn-xs ${isDiscovery ? 'discovery-card-copy' : 'btn-ghost'}" data-copy-prompt="${esc(s.id)}">复制给 AI</button>
+          <button class="btn btn-ghost btn-xs" data-quick-workflow="${esc(s.id)}">＋ 工作流</button>
           ${skillSourceLink(s)}
         </div>
       </div>`;
@@ -4179,6 +4195,11 @@ document.addEventListener('click', e => {
 
   const saveBtn = t.closest('[data-save]'); if (saveBtn) { e.stopPropagation(); toggleSave(saveBtn.dataset.save, saveBtn); return; }
   const copyBtn = t.closest('[data-copy-prompt]'); if (copyBtn) { e.stopPropagation(); copySkillPrompt(copyBtn.dataset.copyPrompt); return; }
+  const workflowBtn = t.closest('[data-quick-workflow]');
+  if (workflowBtn) {
+    if (ScoutWorkshop.quickAddSkill(workflowBtn.dataset.quickWorkflow)) openWorkflow();
+    return;
+  }
   const inspBtn = t.closest('[data-open-inspector]'); if (inspBtn) { openInspector(inspBtn.dataset.openInspector); return; }
   const listRow = t.closest('[data-row-id]'); if (listRow && !t.closest('button,input,details')) { openInspector(listRow.dataset.rowId); return; }
 
@@ -4398,6 +4419,9 @@ searchInput.addEventListener('keydown', event => {
 
 ScoutWorkshop.init({
   getSkills: allSkills, skillTitle: skillDisplayTitle, skillPurpose: skillDisplayPurpose,
+  skillProfile: skillWorkflowProfile, skillPrompt: skillPromptText, tagLabel: tag => skillTagLabels[tag] || tag,
+  isPersonal: skill => Boolean(skill._private || isSaved(skill.id)),
+  overlapGroup: skill => skill.overlapGroupId || OVERLAP_BY_SKILL.get(skill.id),
   getResources: () => RESOURCES, getSuites: () => Object.values(RAW_DATA.suites), openSuite,
   openSkill: openInspector, stars: renderGhStarPill, notify: toast, copy: copyGroupText, download: downloadJson,
   getWorkflows: () => userState.workflows || [],
