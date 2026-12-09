@@ -297,13 +297,6 @@ function compareEntries(a, b) {
   return Number(complete(b))-Number(complete(a)) || detail(b)-detail(a) || b.quality-a.quality || a.path.localeCompare(b.path);
 }
 
-function usageFrom(summary, name, evidence) {
-  const knownInput = evidence?.hasInputs ? '按原文列出需要我提供的输入' : '先确认需要我提供哪些材料';
-  const knownOutput = evidence?.hasOutputs ? '按原文约定说明会交付什么' : '先明确预期产物';
-  const purpose = /[\u3400-\u9fff]/u.test(summary) ? '，任务是「' + cleanText(summary,52) + '」' : '';
-  return '请查阅 ' + name + ' 的原文' + purpose + '。' + knownInput + '，' + knownOutput + '，先给一个最小示例。';
-}
-
 async function attachStarHistory(api, entries, state, now) {
   const endDate = calendarDate(historyEnd(now));
   const coverage = { checked:0, cached:0, available:0, failed:0, requests:0, through:endDate };
@@ -438,7 +431,7 @@ function rowFrom(repo, entry, checked, observed, matchByPath, catalog) {
   const sourceUrl = 'https://github.com/' + repo.slug + '/blob/' + entry.commit + '/' + entry.path.split('/').map(encodeURIComponent).join('/');
   return { id:known?.id || stableId, name:entry.name,
     titleZh:safeKnown && known?.titleZh ? cleanText(known.titleZh,100) : '原文已定位 · ' + entry.name,
-    usageTip:(safeKnown && known?.usageTip) ? cleanText(known.usageTip,200) : usageFrom(safeKnown ? summary : entry.summary,entry.name,entry.verification),
+    usageTip: safeKnown && known?.usageTip ? cleanText(known.usageTip, 200) : '',
     summaryClean:safeKnown ? summary : entry.summary,
     sourceUrl, entryPath:entry.path, repo:repo.slug, stars:repo.stars,
     starsSampledAt:new Date(observed).toISOString(), updatedAt:repo.pushedAt,

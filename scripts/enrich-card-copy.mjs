@@ -1,0 +1,75 @@
+import {readFileSync, writeFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import vm from 'node:vm';
+
+const site = new URL('../site/', import.meta.url);
+const file = new URL('skill-card-copy.js', site);
+const html = readFileSync(new URL('index.html', site), 'utf8');
+const catalogMatch = html.match(/<script id="catalog-data" type="application\/json">([\s\S]*?)<\/script>/);
+if (!catalogMatch) throw new Error('catalog-data is missing');
+const catalog = JSON.parse(catalogMatch[1]).skills;
+const radar = JSON.parse(readFileSync(new URL('data/radar.json', site), 'utf8'));
+const source = readFileSync(file, 'utf8');
+const block = /(\/\/ BEGIN ENRICHED SKILL CARDS\n)[\s\S]*?(\n\/\/ END ENRICHED SKILL CARDS)/;
+if (!block.test(source)) throw new Error('Enriched data block is missing');
+const {enrichedSkillCards, isSpecificSkillPrompt} = vm.runInNewContext(source + '\n({enrichedSkillCards, isSpecificSkillPrompt});');
+
+// Radar entries are keyed by the same IDs the application puts on cards.
+const allowed = new Set(catalog.map(skill=>skill.id));
+function collectIds(value) {
+  if (!value || typeof value !== 'object') return;
+  if (typeof value.id === 'string' && value.id.startsWith('gh-radar-')) allowed.add(value.id);
+  for (const child of Object.values(value)) collectIds(child);
+}
+collectIds(radar);
+
+const fields = {title:12, input:15, output:15, prompt:125};
+function validate(id, entry) {
+  if (typeof id !== 'string' || !id || !entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    throw new Error('Each row needs a Skill id and a copy object');
+  }
+  const row = Object.fromEntries(Object.entries(fields).map(([key,max]) => {
+    const value = typeof entry[key] === 'string' ? entry[key].trim() : '';
+    if (!value || [...value].length > max || /[\r\n]/.test(value)) throw new Error(id + ' has an invalid ' + key);
+    return [key,value];
+  }));
+  if (!/\p{Script=Han}/u.test(row.title) || [...row.prompt].length < 12 ||
+      !isSpecificSkillPrompt(row.prompt) || /^发给\s*AI\b/i.test(row.prompt)) {
+    throw new Error(id + ' needs a Chinese title and a concrete prompt without a label');
+  }
+  if ([row.input,row.output].some(value=>/^(?:输入|输出|产出)?(?:待核实|待补充|未知)$/.test(value))) {
+    throw new Error(id + ' needs supported materials and a result');
+  }
+  return row;
+}
+
+const [command, input, flag] = process.argv.slice(2);
+if (!command || command === '--report') {
+  const missing = catalog.filter(skill=>!Object.hasOwn(enrichedSkillCards,skill.id));
+  if (process.argv.includes('--json')) {
+    console.log(JSON.stringify(missing.map(({id,name,sourceUrl,titleZh,summaryClean,usageTip})=>
+      ({id,name,sourceUrl,titleZh,summaryClean,usageTip})), null, 2));
+  } else console.log(`${catalog.length-missing.length}/${catalog.length} catalog Skill cards have reviewed copy.`);
+} else if (command === '--check') {
+  for (const [id,entry] of Object.entries(enrichedSkillCards)) validate(id,entry);
+  console.log(`${Object.keys(enrichedSkillCards).length} enriched rows passed validation.`);
+} else if (command === '--import' && input) {
+  const rows = JSON.parse(readFileSync(resolve(input), 'utf8'));
+  if (!Array.isArray(rows)) throw new Error('Import expects an array of {id,title,input,output,prompt}');
+  const merged = new Map(Object.entries(enrichedSkillCards));
+  const seen = new Set();
+  for (const row of rows) {
+    const {id} = row;
+    if (seen.has(id)) throw new Error('Duplicate input id ' + id);
+    seen.add(id);
+    if (!allowed.has(id) && !merged.has(id)) throw new Error('Unknown Skill ' + id);
+    if (merged.has(id) && flag !== '--replace') continue;
+    merged.set(id,validate(id,row));
+  }
+  const entries = [...merged].sort(([a],[b])=>a.localeCompare(b));
+  const body = entries.map(([id,row])=>'  '+JSON.stringify(id)+': '+JSON.stringify(row)).join(',\n');
+  writeFileSync(file, source.replace(block,(_,before,after)=>before+'const enrichedSkillCards = {\n'+body+'\n};'+after));
+  console.log(`${merged.size} reviewed rows written.`);
+} else {
+  throw new Error('Usage: node scripts/enrich-card-copy.mjs --report [--json] | --check | --import copy.json [--replace]');
+}
