@@ -60,6 +60,10 @@ test('workflow audit validates typed handoffs and keeps uncertain matches provis
   assert.equal(run(['draft'], ['dev']).status,'warn');
   const warnings = run(['create','similar','review'],['create']).issues;
   for (const type of ['overlap','parallel','duplicate']) assert(warnings.some(issue=>issue.type===type));
+  const reversed = run(['review','create'],['create']);
+  assert.deepEqual(reversed.issues.find(issue=>issue.type==='parallel').fix,{stepIndex:0,skillId:'review'});
+  assert.deepEqual(reversed.issues.find(issue=>issue.type==='duplicate').fix,{stepIndex:1,skillId:'create'});
+  assert.equal(warnings.find(issue=>issue.type==='overlap').fix,undefined);
   const pending = run(['create']);
   assert(pending.reviewNeeded);
   assert(pending.issues.some(issue=>issue.type==='short'));

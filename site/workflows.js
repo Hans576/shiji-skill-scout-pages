@@ -80,6 +80,25 @@
     return { id:makeId('st'), title:'新步骤', skillIds:[], resourceUrls:[], note:'' };
   }
 
+  function availableName(base, numbered = false) {
+    const names = new Set(workflows().map(workflow=>searcher(workflow.name)));
+    if (!numbered && !names.has(searcher(base))) return base;
+    let number = numbered ? 1 : 2;
+    const candidate = () => numbered ? base+' '+number : base+'（'+number+'）';
+    while (names.has(searcher(candidate()))) number++;
+    return candidate();
+  }
+
+  function nameForSkill(skill) {
+    return availableName((skillTitle(skill) || skill.name) + '工作流');
+  }
+
+  function withStages(workflow, stages, firstSkill) {
+    const unnamed = /^未命名工作流 [1-9][0-9]*$/.test(workflow.name);
+    const firstAttachment = firstSkill && !workflow.stages.some(step=>step.skillIds.length);
+    return {...workflow, stages, name:unnamed && firstAttachment ? nameForSkill(firstSkill) : workflow.name};
+  }
+
   function cloneWorkflow(source, name) {
     const stages = source.stages.map(step => ({
       id:makeId('st'), title:step.title, skillIds:[...step.skillIds],
@@ -122,10 +141,11 @@
     const step = workflow?.stages.find(row => row.id === stepId);
     const status = attachmentStatus(step,key,target);
     if (status) return status;
-    const eligible = key === 'skillIds' ? skillList().some(row => row.id === target) :
-      resourceList().some(row => allowedUrl(row.url) === target);
+    const skill = key === 'skillIds' && skillList().find(row=>row.id === target);
+    const eligible = skill || (key === 'resourceUrls' && resourceList().some(row=>allowedUrl(row.url) === target));
     if (!eligible) return 'missing';
-    return updateStep(workflowId,stepId,row => ({...row,[key]:[...row[key],target]})) ? '' : 'save-failed';
+    return updateWorkflow(workflowId,row=>withStages(row,row.stages.map(item=>
+      item.id === stepId ? {...item,[key]:[...item[key],target]} : item),skill)) ? '' : 'save-failed';
   }
 
   function skillList() {
@@ -180,7 +200,7 @@
     }, integration.tagLabel);
   }
 
-  function insertSkill(workflow, skill, after, title = '') {
+  function planInsertion(workflow, skill, after, title = '') {
     const stage = {...makeStep(), title:title || skillTitle(skill) || skill.name, skillIds:[skill.id]};
     const index = after ? workflow.stages.findIndex(row=>row.id === after) + 1 : workflow.stages.length;
     if (after && !index) return null;
@@ -189,7 +209,21 @@
       !stages[0].skillIds.length && !stages[0].resourceUrls.length && !stages[0].note;
     if (empty) stage.id = stages[0].id;
     stages.splice(empty ? 0 : index, empty ? 1 : 0, stage);
-    return updateWorkflow(workflow.id, row=>({...row,stages})) ? stage : null;
+    return {stages,stage};
+  }
+
+  function insertSkill(workflow, skill, after) {
+    const plan = planInsertion(workflow,skill,after);
+    return plan && updateWorkflow(workflow.id,row=>withStages(row,plan.stages,skill)) ? plan.stage : null;
+  }
+
+  function splitStage(workflow, index, target, skill) {
+    const from = workflow.stages[index];
+    if (!from?.skillIds.includes(target) || from.skillIds.length < 2) return null;
+    const split = {...makeStep(), title:skill ? skillTitle(skill) : from.title+'（续）', skillIds:[target]};
+    const stages = [...workflow.stages];
+    stages.splice(index,1,{...from,skillIds:from.skillIds.filter(id=>id !== target)},split);
+    return {stages,stage:split};
   }
 
   function quickAddSkill(id) {
@@ -201,10 +235,10 @@
     if (target) {
       if (!insertSkill(target,skill)) return false;
       open(target.id);
-      integration.notify('已加入「'+target.name+'」');
+      integration.notify('已加入「'+current().name+'」');
       return true;
     }
-    const draft = {id:makeId('wf_custom'), name:'我的新工作流', description:'', isPreset:false,
+    const draft = {id:makeId('wf_custom'), name:nameForSkill(skill), description:'', isPreset:false,
       stages:[{...makeStep(),title:skillTitle(skill) || skill.name,skillIds:[id]}]};
     if (!save([...workflows(),draft],true)) return false;
     open(draft.id);
@@ -420,7 +454,7 @@
       submit.disabled = false;
       feedback.textContent = '';
       if (creating) {
-        targets.innerHTML = field('新工作流名称',skillTitle(skill) + '工作流','name="newWorkflowName" required') +
+        targets.innerHTML = field('新工作流名称',nameForSkill(skill),'name="newWorkflowName" required') +
           '<p>这个 Skill 会加入第一步。</p>';
         form.elements.newWorkflowName.focus();
         return;
@@ -456,7 +490,6 @@
       } else {
         const id = values.get('stepId');
         const workflow = workflows().find(row => row.id === selectedId);
-        name = workflow?.name;
         step = workflow?.stages.find(row => row.id === id);
         const error = attachToStep(selectedId,id,'skillIds',skillId);
         if (error) {
@@ -465,6 +498,7 @@
             'save-failed':'保存失败，请重试。'}[error];
           return;
         }
+        name = workflows().find(row=>row.id === selectedId)?.name;
       }
       state.dirty = true;
       if (state.host?.firstElementChild?.classList.contains('wf-workspace')) draw();
@@ -486,7 +520,7 @@
       const target = 'data-target="' + esc(id) + '"';
       const tool = command => ({extra:target + ' aria-label="' + command + '：' + esc(profile?.title || id) + '"'});
       return '<li class="wf-node' + (skill ? '' : ' wf-tool-missing') + '" data-wf-node="' + esc(id) + '">' +
-        '<header><span class="wf-node-order">' + number + (count > 1 ? '·'+String.fromCharCode(65+offset) : '') + '</span>' +
+        '<header>' + (count > 1 ? '<span class="wf-node-order">' + String.fromCharCode(65+offset) + '</span>' : '') +
         (skill ? '<button type="button" class="wf-tool-name" data-wf-action="inspect" ' + target + '>' + esc(profile.title) + '</button>' :
           '<span class="wf-tool-name">缺少 Skill <code>' + esc(id) + '</code></span>') + '</header>' +
         (skill ? '<dl class="wf-node-io"><div><dt>给它</dt><dd>' + esc(profile.input) + '</dd></div>' +
@@ -515,8 +549,8 @@
     const skillControl = editable && count < 3 ? action(count ? '＋ 并行加一张' : '＋ 选择 Skill','pick-skill',{kind:'secondary'}) : '';
     const resourceControl = editable && step.resourceUrls.length < 1 ? action('＋ 添加参考网站','pick-resource',{kind:'secondary'}) : '';
     return '<li class="wf-step" data-wf-step="' + esc(step.id) + '">' +
-      '<span class="wf-step-number" aria-hidden="true">' + number + '</span><article class="wf-step-card">' +
-      '<header class="wf-step-head">' + (editable ? field('步骤 ' + number + ' 名称',step.title,'data-wf-field="title" required') :
+      '<span class="wf-step-number" aria-label="第 ' + (index + 1) + ' 步">' + number + '</span><article class="wf-step-card">' +
+      '<header class="wf-step-head">' + (editable ? field('步骤名称',step.title,'data-wf-field="title" required') :
         '<h3>' + esc(step.title) + '</h3>') + stepActions + '</header>' +
       nodes + (skillControl ? '<div class="wf-stage-controls">' + skillControl + '</div>' : '') +
       ((resources || resourceControl) ? '<section class="wf-step-part" aria-label="参考网站">' + (resources ? '<ul>' + resources + '</ul>' : '') + resourceControl + '</section>' : '') +
@@ -552,26 +586,39 @@
       .sort((a,b)=>b.score-a.score)[0]?.skill;
   }
 
+  function progressText(workflow, output) {
+    const names = workflow.stages.filter(step=>step.skillIds.length).map(step=>step.title);
+    if (!names.length) return '选好第一张 Skill 后，这里会列出你要准备的材料。';
+    const sequence = names.length > 3 ? [names[0], '…', names.at(-1)] : names;
+    return '按「'+sequence.join(' → ')+'」推进。' + (output.length ? '最后一步预计交付'+output.join('、')+'。' : '');
+  }
+
+  function issueAction(issue, review) {
+    if (issue.type === 'review') {
+      return review ? action('＋ 一键补入审校卡','review-add',{extra:'data-target="'+esc(review.id)+'" title="'+esc(skillTitle(review))+'"'}) :
+        '<p>暂时没找到能直接接这份成品的审校 Skill。</p>';
+    }
+    if (!issue.fix) return '';
+    const label = issue.type === 'duplicate' ? '去重' : '拆为串联';
+    return action(label,'audit-'+issue.type,{extra:'data-target="'+esc(issue.fix.skillId)+'" data-step-index="'+issue.fix.stepIndex+'"'});
+  }
+
   function renderSide(workflow, byId) {
     const result = analyze(workflow,byId);
-    const names = workflow.stages.filter(step=>step.skillIds.length).map(step=>step.title);
-    const review = result.reviewNeeded && !workflow.isPreset && reviewCandidate(workflow,byId,result.outputTags);
-    const progress = names.length ? '按「'+names.join(' → ')+'」推进。' : '选好第一张 Skill 后，这里会列出你要准备的材料。';
-    const expectation = result.output.length ? '最后一步预计交付'+result.output.join('、')+'。' : '';
-    return '<aside class="wf-side" aria-label="流程检查和交付预览"><section class="wf-panel" data-wf-audit aria-live="polite">' +
+    const hasSkills = workflow.stages.some(step=>step.skillIds.length);
+    const review = result.reviewNeeded && reviewCandidate(workflow,byId,result.outputTags);
+    return '<aside class="wf-side" aria-label="流程检查和交付预览"><section class="wf-panel" data-wf-audit tabindex="-1" aria-live="polite">' +
       '<h3>配置审核</h3><div class="wf-status" data-status="' + result.status + '">' +
       '<span aria-hidden="true">' + ({ok:'✓',warn:'!',error:'×'})[result.status] + '</span>' + auditStatus[result.status] + '</div>' +
       (result.issues.length ? '<ul class="wf-issues">' + result.issues.map(issue=>
-        '<li data-level="' + issue.level + '" data-issue="' + issue.type + '">' + esc(issue.message) + '</li>').join('') + '</ul>' :
-        '<p>' + (names.length ? '各步的材料类型能接上，目前未发现重复或顺序问题。' : '添加 Skill 后会自动检查。') + '</p>') +
-      (review ? action('＋ 补上「'+skillTitle(review)+'」','review-add',{extra:'data-target="'+esc(review.id)+'"',kind:'secondary'}) :
-        result.reviewNeeded && !workflow.isPreset ? '<p>暂时没找到能直接接这份成品的审校 Skill，可搜索该格式再选择。</p>' : '') +
+        '<li data-level="' + issue.level + '" data-issue="' + issue.type + '">' + esc(issue.message) + issueAction(issue,review) + '</li>').join('') + '</ul>' :
+        '<p>' + (hasSkills ? '各步的材料类型能接上，目前未发现重复或顺序问题。' : '添加 Skill 后会自动检查。') + '</p>') +
       '</section><section class="wf-panel wf-outcome" data-wf-outcome aria-live="polite"><h3>最终效果预期</h3>' +
       '<p class="wf-overview">' + result.count + ' 个阶段 · ' + result.parallel + ' 组并行 · ' + auditStatus[result.status] + '</p>' +
       '<dl class="wf-outcome-fields"><div><dt>你需要准备</dt><dd>' + esc(result.input.join('、') || '等待第一步选择 Skill') + '</dd></div>' +
       '<div><dt>跑完能拿到</dt><dd>' + esc(result.output.join('、') || '等待最后一步选择 Skill') + '</dd></div></dl>' +
       (result.outputTags.length ? '<div class="wf-outcome-tags">' + result.outputTags.map(tag=>'<span>'+esc(integration.tagLabel(tag))+'</span>').join('') + '</div>' : '') +
-      '<p>' + esc(progress + expectation) + '</p>' + action('复制整套指令给 AI','copy',{kind:'primary'}) +
+      '<p data-wf-progress>' + esc(progressText(workflow,result.output)) + '</p>' + action('复制整套指令给 AI','copy',{kind:'primary'}) +
       '</section></aside>';
   }
 
@@ -603,21 +650,20 @@
     const byId = new Map(workflow ? skillList().map(skill => [skill.id, skill]) : []);
     return '<section class="wf-workspace" aria-label="工作流工坊">' +
       '<nav class="wf-chooser" aria-label="选择工作流"><div class="wf-toolbar">' +
-      action('＋ 新建工作流','create',{kind:'primary'}) + '</div><div class="wf-choices">' +
+      action('＋ 新建工作流','create',{kind:'secondary'}) + '</div><div class="wf-choices">' +
       workflowChoices(workflows(),'我创建的工作流',workflow?.id) + workflowChoices(presets,'官方预设模板',workflow?.id) + '</div></nav>' +
       '<div class="wf-editor">' + (workflow ? '<div class="wf-board"><section class="wf-main"><header class="wf-header">' +
         (editing ? '<form class="wf-metadata-form" data-wf-form>' +
           field('工作流名称',workflow.name,'name="workflowName" required') +
           field('适用场景',workflow.description,'name="workflowDescription"','一句话说明适合什么任务') +
-          '<div class="wf-header-actions"><button class="btn btn-primary btn-xs" type="submit">保存</button>' + action('取消','cancel-edit') + '</div></form>' :
+          '<div class="wf-header-actions"><button class="btn btn-secondary btn-xs" type="submit">保存</button>' + action('取消','cancel-edit') + '</div></form>' :
           '<div class="wf-name-block"><h2>' + esc(workflow.name) + '</h2>' +
           (workflow.description ? '<p>' + esc(workflow.description) + '</p>' : '') +
-          '<div class="wf-header-actions">' +
-          (editable ? action('编辑名称与说明','edit',{kind:'secondary'}) + action('删除工作流','delete',{kind:'danger'}) :
-            action('复制一份自己改','clone',{kind:'secondary'})) + '</div></div>') +
-        '<div class="wf-header-actions wf-export-actions" aria-label="导出工作流">' +
-        action('复制整套指令给 AI','copy',{kind:'primary'}) + action('导出组合 SKILL.md','markdown',{kind:'secondary'}) +
-        action('预览并分享','share',{kind:'secondary'}) + '</div></header>' +
+          '</div>') +
+        '<div class="wf-header-actions wf-export-actions" aria-label="工作流操作">' +
+        (editing ? '' : editable ? action('编辑名称与说明','edit',{kind:'secondary'}) + action('删除工作流','delete',{kind:'danger'}) :
+          action('复制一份自己改','clone',{kind:'secondary'})) +
+        action('导出组合 SKILL.md','markdown',{kind:'secondary'}) + action('预览并分享','share',{kind:'secondary'}) + '</div></header>' +
         (workflow.stages.length ? '<ol class="wf-timeline">' + workflow.stages.map((step,index) => renderStep(workflow,step,index,byId)).join('') + '</ol>' :
           '<p class="wf-empty">还没有步骤，先添加一步。</p>') +
         (editable ? '<div class="wf-add-next">' + action('＋ 添加下一步（串联）','add-step',{kind:'secondary'}) + '</div>' : '') + '</section>' +
@@ -659,6 +705,14 @@
     state.picker = null;
     state.dirty = false;
     host.innerHTML = viewMarkup();
+    state.railObserver?.disconnect();
+    const rail = host.querySelector('.wf-side');
+    if (rail && typeof ResizeObserver === 'function') {
+      state.railObserver = new ResizeObserver(([entry])=>{
+        rail.style.setProperty('--wf-rail-height',entry.target.offsetHeight+'px');
+      });
+      state.railObserver.observe(rail);
+    }
     if (referenceOpen) host.querySelector('.wf-reference-library')?.setAttribute('open','');
     if (focus) host.querySelector(focus)?.focus({preventScroll:true});
   }
@@ -767,9 +821,48 @@
       input.value = value;
       if (key === 'title') {
         const byId = new Map(skillList().map(skill=>[skill.id,skill]));
-        state.host.querySelector('.wf-side').outerHTML = renderSide(current(),byId);
+        const revised = current();
+        state.host.querySelector('[data-wf-progress]').textContent = progressText(revised,analyze(revised,byId).output);
       }
     }
+  }
+
+  function applyAuditFix(workflow, command, target, stepIndex) {
+    const byId = new Map(skillList().map(skill=>[skill.id,skill]));
+    const result = analyze(workflow,byId);
+    let stages, message;
+    if (command === 'review-add') {
+      const review = result.reviewNeeded && reviewCandidate(workflow,byId,result.outputTags);
+      if (review?.id !== target) return;
+      stages = planInsertion(workflow,review,undefined,'复核交付结果').stages;
+      message = '已补入「'+skillTitle(review)+'」';
+    } else {
+      const issue = result.issues.find(item=>'audit-'+item.type === command &&
+        item.fix?.stepIndex === stepIndex && item.fix.skillId === target);
+      if (!issue) return;
+      if (issue.type === 'parallel') {
+        stages = splitStage(workflow,stepIndex,target,byId.get(target)).stages;
+        message = '已将「'+skillTitle(byId.get(target))+'」拆为下一步';
+      } else {
+        stages = workflow.stages.flatMap((step,index)=>{
+          if (index !== stepIndex) return [step];
+          const skillIds = step.skillIds.filter(id=>id !== target);
+          return skillIds.length || step.note || step.resourceUrls.length ? [{...step,skillIds}] : [];
+        });
+        message = '已移除后面重复的「'+skillTitle(byId.get(target))+'」';
+      }
+    }
+
+    if (workflow.isPreset) {
+      const draft = cloneWorkflow({...workflow,stages},availableName(workflow.name+'（副本）'));
+      if (!save([...workflows(),draft],true)) return;
+      open(draft.id);
+      message = '已复制到我的工作流，'+message;
+    } else if (!updateWorkflow(workflow.id,row=>({...row,stages}))) {
+      return;
+    }
+    draw('[data-wf-audit]');
+    integration.notify(message);
   }
 
   function onClick(event) {
@@ -784,8 +877,8 @@
     }
     if (command === 'open-suite') { integration.openSuite?.(target); return; }
     if (command === 'create' || (command === 'clone' && workflow?.isPreset)) {
-      const draft = command === 'clone' ? cloneWorkflow(workflow,workflow.name + '（副本）') :
-        { id:makeId('wf_custom'), name:'我的新工作流', description:'', isPreset:false, stages:[makeStep()] };
+      const draft = command === 'clone' ? cloneWorkflow(workflow,availableName(workflow.name + '（副本）')) :
+        { id:makeId('wf_custom'), name:availableName('未命名工作流',true), description:'', isPreset:false, stages:[makeStep()] };
       if (save([...workflows(),draft],true)) {
         open(draft.id);
         state.editing = draft.id;
@@ -798,6 +891,10 @@
     if (command === 'copy') { integration.copy(textSteps(workflow,false),'已复制整套工作流指令'); return; }
     if (command === 'markdown') { downloadMarkdown(markdownFor(workflow)); return; }
     if (command === 'share') { openSharePreview(workflow,button); return; }
+    if (['review-add','audit-duplicate','audit-parallel'].includes(command)) {
+      applyAuditFix(workflow,command,target,Number(button.dataset.stepIndex));
+      return;
+    }
     if (workflow.isPreset) return;
 
     if (command === 'edit' || command === 'cancel-edit') {
@@ -820,12 +917,6 @@
       return;
     }
     if (command === 'close-picker') { button.closest('dialog').close(); return; }
-    if (command === 'review-add') {
-      const skill = skillList().find(row=>row.id === target);
-      const stage = skill && insertSkill(workflow,skill,undefined,'复核交付结果');
-      if (stage) draw(scopedSelector(stage.id,'input'));
-      return;
-    }
     if (command === 'attach') {
       const picker = state.picker;
       if (!picker) return;
@@ -852,22 +943,18 @@
     if (command === 'split-skill' || command === 'merge-skill') {
       const stages = [...workflow.stages];
       const index = stages.findIndex(step=>step.id === stepId);
+      if (command === 'split-skill') {
+        const split = splitStage(workflow,index,target,skillList().find(row=>row.id === target));
+        if (split && updateWorkflow(workflow.id,row=>({...row,stages:split.stages}))) draw(scopedSelector(split.stage.id,'input'));
+        return;
+      }
       const from = stages[index];
       const previous = stages[index-1];
-      if (!from?.skillIds.includes(target)) return;
+      if (!from?.skillIds.includes(target) || attachmentStatus(previous,'skillIds',target)) return;
       const remaining = from.skillIds.filter(id=>id !== target);
-      let focusId;
-      if (command === 'split-skill' && remaining.length) {
-        const skill = skillList().find(row=>row.id === target);
-        const split = {...makeStep(), title:skill ? skillTitle(skill) : from.title+'（续）', skillIds:[target]};
-        stages.splice(index,1,{...from,skillIds:remaining},split);
-        focusId = split.id;
-      } else if (command === 'merge-skill' && !attachmentStatus(previous,'skillIds',target)) {
-        stages[index-1] = {...previous,skillIds:[...previous.skillIds,target]};
-        stages.splice(index,1,...(remaining.length || from.note || from.resourceUrls.length ? [{...from,skillIds:remaining}] : []));
-        focusId = previous.id;
-      }
-      if (focusId && updateWorkflow(workflow.id,row=>({...row,stages}))) draw(scopedSelector(focusId,'input'));
+      stages[index-1] = {...previous,skillIds:[...previous.skillIds,target]};
+      stages.splice(index,1,...(remaining.length || from.note || from.resourceUrls.length ? [{...from,skillIds:remaining}] : []));
+      if (updateWorkflow(workflow.id,row=>({...row,stages}))) draw(scopedSelector(previous.id,'input'));
       return;
     }
     if (command === 'remove-skill' || command === 'remove-resource') {

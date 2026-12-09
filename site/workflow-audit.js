@@ -12,7 +12,7 @@
     }));
     const cards = steps.flatMap(step=>step.cards);
     const issues = [];
-    const push = (type, level, message) => issues.push({type,level,message});
+    const push = (type, level, message, fix) => issues.push({type,level,message,...(fix && {fix})});
     const tags = values => values.map(label).join('、') || '类型待确认';
     const seen = new Map(), alike = new Map();
 
@@ -21,7 +21,8 @@
       if (!step.cards.length) push('empty','warn',position+'还没有选 Skill。');
       for (const card of step.cards) {
         if (card.missing) { push('missing','error',position+'找不到「'+card.title+'」，请替换。'); continue; }
-        if (seen.has(card.id)) push('duplicate','warn',position+'的「'+card.title+'」已在第 '+seen.get(card.id)+' 步使用，看看是否要保留两次。');
+        if (seen.has(card.id)) push('duplicate','warn',position+'的「'+card.title+'」已在第 '+seen.get(card.id)+' 步使用，看看是否要保留两次。',
+          {stepIndex:index,skillId:card.id});
         else seen.set(card.id,index+1);
         if (card.group && alike.has(card.group) && alike.get(card.group).id !== card.id) {
           push('overlap','warn','「'+alike.get(card.group).title+'」和「'+card.title+'」功能重叠，建议二选一。');
@@ -37,15 +38,19 @@
       }
       step.cards.forEach((left,i)=>step.cards.slice(i+1).forEach(right=>{
         if (left.missing || right.missing || left.id===right.id) return;
-        const pair = [left,right];
-        const reviewAfter = pair.some(c=>c.role==='review') && pair.some(c=>['generate','design','code'].includes(c.role));
-        const outlineBeforeVideo = pair.some(c=>c.outputTags.includes('outline') && !c.outputTags.includes('video')) &&
-          pair.some(c=>c.outputTags.includes('video') && c.inputTags.includes('outline'));
-        const [a,b] = pair;
-        const dependent = overlap(a.outputTags,b.inputTags) && !overlap(b.outputTags,a.inputTags) ||
-          overlap(b.outputTags,a.inputTags) && !overlap(a.outputTags,b.inputTags);
-        if (reviewAfter || outlineBeforeVideo || (dependent && !overlap(a.inputTags,b.inputTags) && !a.estimated && !b.estimated)) {
-          push('parallel','warn',position+'的「'+a.title+'」与「'+b.title+'」可能有先后顺序，建议拆成串联。');
+        const producer = card => ['generate','design','code'].includes(card.role);
+        const after = (first, second) =>
+          (producer(first) && second.role === 'review') ||
+          (first.outputTags.includes('outline') && !first.outputTags.includes('video') &&
+            second.outputTags.includes('video') && second.inputTags.includes('outline'));
+        const leftFeedsRight = overlap(left.outputTags,right.inputTags);
+        const rightFeedsLeft = overlap(right.outputTags,left.inputTags);
+        const clearTypes = !left.estimated && !right.estimated && !overlap(left.inputTags,right.inputTags);
+        const later = after(left,right) ? right : after(right,left) ? left :
+          clearTypes && leftFeedsRight !== rightFeedsLeft ? (leftFeedsRight ? right : left) : null;
+        if (later) {
+          push('parallel','warn',position+'的「'+left.title+'」与「'+right.title+'」可能有先后顺序，建议拆成串联。',
+            {stepIndex:index,skillId:later.id});
         }
       }));
     });

@@ -94,7 +94,7 @@ const enrichedSkillCards = {
   "elevenlabs-tts": {"title":"把口播稿配成旁白","input":"定稿台词、音色偏好","output":"可保存的旁白音频","prompt":"把这段展览介绍配成平稳的中文旁白，交付一段可保存的音频。","inputTags":["text","outline"],"outputTags":["audio"],"role":"generate"},
   "find-skills": {"title":"按用途找开源技能","input":"任务说明、使用条件","output":"带原链接的候选清单","prompt":"找三个能把 PDF 表格提成可编辑文件的 Skill，列出原链接和安装要求。","inputTags":["topic"],"outputTags":["skill"],"role":"generate"},
   "frontend-design": {"title":"把参考图做成网页","input":"页面需求、参考图","output":"可运行前端页面","prompt":"按这份摄影作品集需求做一个手机也能用的首页，排好样张和预约按钮。","inputTags":["topic","outline","image","doc","web"],"outputTags":["web","code"],"role":"code"},
-  "generative-media-skills": {"title":"规划图像视频制作","input":"创作需求、现有素材","output":"工具选择与制作顺序","prompt":"为这支新品短片列出分镜、生图、配音和剪辑各环节要用的工具。","inputTags":["topic"],"outputTags":["outline"],"role":"plan"},
+  "generative-media-skills": {"title":"规划与验收媒体素材","input":"媒体需求、待验收素材","output":"制作步骤或验收清单","prompt":"用工具包里的 generated-media-qa 检查这支产品短片的字幕、声音和画面，按时间点列出需要修正的问题。","inputTags":["image","video","audio"],"outputTags":["outline","doc"],"role":"review"},
   "gh-1061953414-skills%2Facademy-guide": {"title":"匹配官方学习课程","input":"学习目标、已有基础","output":"带链接的课程清单","prompt":"从 Claude Academy 找适合入门提示词的课程，按先学后学列出链接。","inputTags":["topic"],"outputTags":["data","url"],"role":"generate"},
   "gh-1061953414-skills%2Fbrand-guidelines": {"title":"按品牌规范排好文档","input":"文稿、官方品牌规范","output":"统一样式的文档","prompt":"把这份产品介绍套用 Anthropic 品牌字体和配色，保留正文层级。","inputTags":["text"],"outputTags":["doc"],"role":"design"},
   "gh-1061953414-skills%2Fdiscernment-nudge": {"title":"补上答案核查问题","input":"AI回答、上下文","output":"事实核查问题清单","prompt":"读这份建议，指出依赖了哪些未经证实的事实，并补三个核查问题。","inputTags":["topic"],"outputTags":["data","topic"],"role":"generate"},
