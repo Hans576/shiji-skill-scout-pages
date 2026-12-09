@@ -32,13 +32,15 @@ function validate(id, entry) {
     throw new Error('Each row needs a Skill id and a copy object');
   }
   const row = Object.fromEntries(Object.entries(fields).map(([key,max]) => {
+    if (key === "prompt" && entry.prompt === null) return [key,null];
     const value = typeof entry[key] === 'string' ? entry[key].trim() : '';
     if (!value || [...value].length > max || /[\r\n]/.test(value)) throw new Error(id + ' has an invalid ' + key);
     return [key,value];
   }));
-  if ([...row.title].length < 8 || !/\p{Script=Han}/u.test(row.title) || [...row.prompt].length < 12 ||
-      !isSpecificSkillPrompt(row.prompt) || /^发给\s*AI\b/i.test(row.prompt)) {
-    throw new Error(id + ' needs a Chinese title and a concrete prompt without a label');
+  const validPrompt = row.prompt === null || ([...row.prompt].length >= 12 &&
+    isSpecificSkillPrompt(row.prompt) && !/^发给\s*AI\b/i.test(row.prompt));
+  if ([...row.title].length < 8 || !/\p{Script=Han}/u.test(row.title) || !validPrompt) {
+    throw new Error(id + ' needs a Chinese title and a concrete unlabelled or explicitly null prompt');
   }
   if ([row.input,row.output].some(value=>/^(?:输入|输出|产出)?(?:待核实|待补充|未知)$/.test(value))) {
     throw new Error(id + ' needs supported materials and a result');

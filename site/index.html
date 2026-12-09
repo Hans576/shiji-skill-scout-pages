@@ -1747,7 +1747,7 @@
 
 </script>
 <script src="./skill-labels.js?v=2"></script>
-<script src="./skill-card-copy.js?v=4"></script>
+<script src="./skill-card-copy.js?v=5"></script>
 <script src="./discovery.js?v=3"></script>
 <script src="./workflow-presets.js?v=2"></script>
 <script src="./workflow-audit.js?v=1"></script>
@@ -2515,7 +2515,8 @@ function normalizeSkillPrompt(value) {
 
 function skillPromptText(skill, forCopy = false) {
   const copy = !skill._private && getSkillCardCopy(skill);
-  for (const value of [copy?.prompt, skill.usageTip]) {
+  const prompts = copy?.prompt === null ? [] : [copy?.prompt, skill.usageTip];
+  for (const value of prompts) {
     const prompt = normalizeSkillPrompt(value);
     if (isSpecificSkillPrompt(prompt)) {
       return forCopy && skill.name && !prompt.toLowerCase().includes(skill.name.toLowerCase()) ? `用 ${skill.name}：${prompt}` : prompt;
