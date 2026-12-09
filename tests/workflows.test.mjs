@@ -34,6 +34,16 @@ test('stage-based imports preserve parallel nodes and cap the group size at thre
   assert.throws(() => workshop.validateWorkflows([workflow]), /up to three/);
 });
 
+test('canvas node titles are optional and belong only to their stage Skills', () => {
+  const source = {id:'personal',name:'纸面流程',stages:[{
+    id:'stage',title:'整理',skillIds:['a','b'],nodeTitles:{a:' 整理脚本 ',b:'分镜备稿',unused:'不应留下'}
+  }]};
+  const [validated] = plain(workshop.validateWorkflows([source]));
+  assert.deepEqual(validated.stages[0].nodeTitles,{a:'整理脚本',b:'分镜备稿'});
+  const [old] = plain(workshop.validateWorkflows([{...source,stages:[{id:'stage',title:'整理',skillIds:['a']}]}]));
+  assert.equal(old.stages[0].nodeTitles,undefined);
+});
+
 test('all four presets use catalog Skill IDs and at least three include parallel work', () => {
   const html = readFileSync(new URL('index.html',site), 'utf8');
   const catalog = JSON.parse(html.match(/<script id="catalog-data"[^>]*>([\s\S]*?)<\/script>/)[1]);

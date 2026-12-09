@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>拾技 · Skill Scout — AI 技能发现与个人工作台</title>
-  <link rel="stylesheet" href="./workflows.css?v=4">
+  <link rel="stylesheet" href="./workflows.css?v=5">
   <link rel="stylesheet" href="./discovery-hero.css?v=4">
   <link rel="icon" href="./scout-mark.svg" type="image/svg+xml">
   <script src="./discovery-particles.js?v=4" defer></script>
@@ -1749,9 +1749,9 @@
 <script src="./skill-labels.js?v=2"></script>
 <script src="./skill-card-copy.js?v=6"></script>
 <script src="./discovery.js?v=3"></script>
-<script src="./workflow-presets.js?v=3"></script>
+<script src="./workflow-presets.js?v=4"></script>
 <script src="./workflow-audit.js?v=2"></script>
-<script src="./workflows.js?v=4"></script>
+<script src="./workflows.js?v=5"></script>
 <script src="./live-github.js?v=1"></script>
 <script>
 const STORAGE_KEY = 'skill-scout.workbench.v3';
@@ -3214,9 +3214,7 @@ function render(skipStarRefresh = false) {
   const discoveryNav = document.getElementById('discovery-nav');
   const isDiscovery = ui.view === 'explore';
   const isWorkshop = ui.view === 'workshop';
-  const ingestButton = document.getElementById('btn-ingest');
-  ingestButton.classList.toggle('btn-primary', !isWorkshop);
-  ingestButton.classList.toggle('btn-secondary', isWorkshop);
+  document.body.toggleAttribute('data-workshop', isWorkshop);
   document.getElementById('discovery-backdrop').hidden = !isDiscovery;
   discoveryNav.hidden = !isDiscovery;
   const suite = ui.view === 'suites' ? RAW_DATA.suites[ui.suiteFocus] : null;
@@ -4427,7 +4425,7 @@ ScoutWorkshop.init({
   skillProfile: skillWorkflowProfile, skillPrompt: skillPromptText, tagLabel: tag => skillTagLabels[tag] || tag,
   isPersonal: skill => Boolean(skill._private || isSaved(skill.id)),
   overlapGroup: skill => skill.overlapGroupId || OVERLAP_BY_SKILL.get(skill.id),
-  getResources: () => RESOURCES, getSuites: () => Object.values(RAW_DATA.suites), openSuite,
+  getResources: () => RESOURCES, openImport: () => document.getElementById('input-import').click(),
   openSkill: openInspector, stars: renderGhStarPill, notify: toast, copy: copyGroupText, download: downloadJson,
   getWorkflows: () => userState.workflows || [],
   saveWorkflows(workflows) {
