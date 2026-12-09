@@ -63,7 +63,8 @@
           return keepNodeTitles({id:nextId,title:first.title+'（续 '+index+'）',skillIds:[id],resourceUrls:[],note:''},first.nodeTitles);
         });
       });
-      return { id:workflow.id, name:workflow.name.trim(), description:(workflow.description || '').trim(), isPreset:false, stages };
+      return {id:workflow.id,name:workflow.name.trim(),description:(workflow.description || '').trim(),isPreset:false,stages,
+        ...(Array.isArray(workflow.links) && {links:cleanLinks(workflow.links,stages)})};
     });
   }
 
@@ -80,6 +81,76 @@
 
   function nodeTitle(stage, id, skill) {
     return customNodeTitle(stage,id) || (skill ? skillTitle(skill) : '缺少 Skill · '+id);
+  }
+
+  const endpointKey = end => end ? JSON.stringify([end.stageId,end.skillId]) : 'finish';
+  const connectionKey = link => JSON.stringify([endpointKey(link.from),endpointKey(link.to)]);
+
+  function stageEndpoints(stage) {
+    return stage.skillIds.map(skillId=>({stageId:stage.id,skillId}));
+  }
+
+  function automaticLinks(stages) {
+    return stages.flatMap((stage,index)=>stageEndpoints(stage).flatMap(from=>{
+      const next = stages[index+1];
+      return (next ? stageEndpoints(next) : [null]).map(to=>({from,to}));
+    }));
+  }
+
+  function cleanLinks(links, stages) {
+    const positions = new Map(stages.flatMap((stage,index)=>stageEndpoints(stage).map(end=>[endpointKey(end),index])));
+    const unique = new Map();
+    for (const link of links) {
+      if (!link?.from || (link.to !== null && !link.to)) continue;
+      const from = positions.get(endpointKey(link.from));
+      const to = link.to === null ? stages.length : positions.get(endpointKey(link.to));
+      if (!(from < to)) continue;
+      const copyEnd = end=>end && {stageId:end.stageId,skillId:end.skillId};
+      const copy = {from:copyEnd(link.from),to:copyEnd(link.to)};
+      unique.set(connectionKey(copy),copy);
+    }
+    return [...unique.values()];
+  }
+
+  function withLinks(workflow, stages, edits) {
+    if (!Array.isArray(workflow.links)) return {...workflow,stages};
+    return {...workflow,stages,links:cleanLinks(edits ? edits(workflow.links) : workflow.links,stages)};
+  }
+
+  function insertLinkedStage(workflow, stages, stage, after, source) {
+    if (!source && !workflow.links) return {...workflow,stages};
+    const links = workflow.links || automaticLinks(workflow.stages);
+    const index = stages.findIndex(row=>row.id === stage.id);
+    const from = source ? [source] : (!after && links.some(link=>link.to === null) ? links.filter(link=>link.to === null).map(link=>link.from) :
+      (stages[index-1] ? stageEndpoints(stages[index-1]) : []));
+    const node = stageEndpoints(stage)[0];
+    const next = after && stages[index+1] ? stageEndpoints(stages[index+1]) : [null];
+    const fromKeys = new Set(from.map(endpointKey)), nextKeys = new Set(next.map(endpointKey));
+    const rerouted = links.filter(link=>fromKeys.has(endpointKey(link.from)) && nextKeys.has(endpointKey(link.to)));
+    const remaining = links.filter(link=>!rerouted.includes(link));
+    const targets = rerouted.length ? rerouted.map(link=>link.to) : next;
+    return {...workflow,stages,links:cleanLinks([
+      ...remaining,...from.map(end=>({from:end,to:node})),...targets.map(to=>({from:node,to}))
+    ],stages)};
+  }
+
+  function linkParallelCard(workflow, stages, stage, skillId) {
+    return withLinks(workflow,stages,links=>{
+      const peers = new Set(stageEndpoints(stage).map(endpointKey));
+      const end = {stageId:stage.id,skillId};
+      const extra = links.flatMap(link=>{
+        if (peers.has(endpointKey(link.from))) return [{from:end,to:link.to}];
+        if (peers.has(endpointKey(link.to))) return [{from:link.from,to:end}];
+        return [];
+      });
+      return [...links,...extra];
+    });
+  }
+
+  function remapLinks(links, from, to) {
+    const key = endpointKey(from);
+    const replace = end => endpointKey(end) === key ? to : end;
+    return links.map(link=>({from:replace(link.from),to:replace(link.to)}));
   }
 
   function workflows() {
@@ -120,7 +191,10 @@
       ...(step.nodeTitles && {nodeTitles:{...step.nodeTitles}}),
       resourceUrls:[...step.resourceUrls], note:step.note || ''
     }));
-    return { id:makeId('wf_custom'), name:name || source.name, description:source.description, isPreset:false, stages };
+    const stageIds = new Map(source.stages.map((stage,index)=>[stage.id,stages[index].id]));
+    const remap = end=>end && {...end,stageId:stageIds.get(end.stageId)};
+    return {id:makeId('wf_custom'),name:name || source.name,description:source.description,isPreset:false,stages,
+      ...(source.links && {links:source.links.map(link=>({from:remap(link.from),to:remap(link.to)}))})};
   }
 
   function save(data, countChanged = false) {
@@ -134,7 +208,8 @@
     const next = workflows().map(workflow => {
       if (workflow.id !== id) return workflow;
       found = true;
-      return transform(workflow);
+      const revised = transform(workflow);
+      return withLinks(revised,revised.stages);
     });
     return found && save(next);
   }
@@ -160,8 +235,11 @@
     const skill = key === 'skillIds' && skillList().find(row=>row.id === target);
     const eligible = skill || (key === 'resourceUrls' && resourceList().some(row=>allowedUrl(row.url) === target));
     if (!eligible) return 'missing';
-    return updateWorkflow(workflowId,row=>withStages(row,row.stages.map(item=>
-      item.id === stepId ? {...item,[key]:[...item[key],target]} : item),skill)) ? '' : 'save-failed';
+    return updateWorkflow(workflowId,row=>{
+      const stages = row.stages.map(item=>item.id === stepId ? {...item,[key]:[...item[key],target]} : item);
+      const revised = skill ? linkParallelCard(row,stages,step,target) : {...row,stages};
+      return withStages(revised,stages,skill);
+    }) ? '' : 'save-failed';
   }
 
   function skillList() {
@@ -191,6 +269,7 @@
     state.selected = chosen.id;
     if (!chosen.isPreset) state.lastCustom = chosen.id;
     state.node = null;
+    cancelLink();
     state.dirty = true;
     return true;
   }
@@ -213,7 +292,7 @@
     return ScoutWorkflowAudit.analyze(workflow.stages, id => {
       const skill = byId.get(id);
       return skill && describeSkill(skill);
-    }, integration.tagLabel);
+    }, integration.tagLabel, workflow.links);
   }
 
   function planInsertion(workflow, skill, after, title = '') {
@@ -230,7 +309,7 @@
 
   function insertSkill(workflow, skill, after) {
     const plan = planInsertion(workflow,skill,after);
-    return plan && updateWorkflow(workflow.id,row=>withStages(row,plan.stages,skill)) ? plan.stage : null;
+    return plan && updateWorkflow(workflow.id,row=>withStages(insertLinkedStage(row,plan.stages,plan.stage,after),plan.stages,skill)) ? plan.stage : null;
   }
 
   function splitStage(workflow, index, target, skill) {
@@ -269,7 +348,13 @@
     let output = '# ' + label(workflow.name) + '\n\n';
     if (workflow.description) output += label(workflow.description) + '\n\n';
     const result = analyze(workflow,byId);
-    output += '按阶段顺序执行。并行任务使用同一份上游材料，各自完成后再汇总。把适用的产物交给下一阶段，保留其他仍需使用的材料。缺少输入、工具或权限时先向我确认。\n';
+    output += workflow.links ?
+      '按阶段顺序执行，并严格按每个任务的「接收」来源交接。没有上游的任务使用我提供的材料。请先确认缺少的输入、工具或权限。\n' :
+      '按阶段顺序执行。并行任务使用同一份上游材料，各自完成后再汇总。把适用的产物交给下一阶段，保留其他仍需使用的材料。缺少输入、工具或权限时先向我确认。\n';
+    const linkCaption = end => {
+      const index = workflow.stages.findIndex(stage=>stage.id === end.stageId);
+      return '第 '+(index+1)+' 步「'+label(nodeTitle(workflow.stages[index],end.skillId,byId.get(end.skillId)))+'」';
+    };
     if (result.input.length) output += '\n我需要准备：' + label(result.input.join('、')) + '。\n';
     if (result.output.length) output += '最终交付：' + label(result.output.join('、')) + '。\n';
     workflow.stages.forEach((step, index) => {
@@ -287,16 +372,24 @@
         output += '- ' + (parallel ? '并行任务 '+String.fromCharCode(65+offset)+'：' : '') +
           label(nodeTitle(step,id,skill)) + (skill.name ? '（' + label(skill.name) + '）' : '') + '\n';
         output += '  给它：' + label(profile.input) + '。产出：' + label(profile.output) + '。\n';
+        if (workflow.links) {
+          const parents = workflow.links.filter(link=>endpointKey(link.to)===endpointKey({stageId:step.id,skillId:id}));
+          output += '  接收：'+(parents.length ? parents.map(link=>linkCaption(link.from)).join('、') : '使用我提供的材料')+'。\n';
+        }
         if (prompt) output += '  参考用法（将示例材料换成本次输入）：' + label(prompt) + '\n';
         if (allowedUrl(skill.sourceUrl)) output += '  来源：' + allowedUrl(skill.sourceUrl) + '\n';
       }
-      if (parallel) output += '- 汇总本步的并行产物，再继续。\n';
+      if (parallel) output += workflow.links ? '- 各支路独立完成，按连线交给对应任务。\n' : '- 汇总本步的并行产物，再继续。\n';
       for (const url of step.resourceUrls) {
         const safe = allowedUrl(url);
         if (safe) output += '- 参考：' + label(resourceTitle(safe)) + ' ' + safe + '\n';
       }
       if (step.note.trim()) output += '- 补充要求：' + label(step.note) + '\n';
     });
+    if (workflow.links) {
+      const finals = workflow.links.filter(link=>link.to === null);
+      output += '\n## 最终汇总\n'+(finals.length ? '汇总'+finals.map(link=>linkCaption(link.from)).join('、')+'的交付物。' : '请先确认最终需要交付哪些产物。')+'\n';
+    }
     return output;
   }
 
@@ -330,7 +423,8 @@
         return true;
       })
     },step.nodeTitles));
-    return {omitted, workflow:{id:workflow.id, name:workflow.name, description:workflow.description, isPreset:false, stages}};
+    return {omitted,workflow:withLinks({id:workflow.id,name:workflow.name,description:workflow.description,isPreset:false,
+      ...(workflow.links && {links:workflow.links})},stages)};
   }
 
   function share(preview, {notes, resources}) {
@@ -414,7 +508,7 @@
     const dialog = showWorkflowDialog('确认分享内容','<form class="wf-dialog-form">' +
       '<div class="wf-share-name"><strong>' + esc(workflow.name) + '</strong>' +
       (workflow.description ? '<p>' + esc(workflow.description) + '</p>' : '') + '</div>' +
-      '<p>模板包含工作流名称、说明、步骤标题和当前目录可用的公开 Skill。</p>' +
+      '<p>模板包含工作流名称、说明、步骤标题、连线和当前目录可用的公开 Skill。</p>' +
       '<details><summary>查看步骤标题</summary><ol class="wf-preview-list">' + workflow.stages.map(step => '<li>' + esc(step.title) + '</li>').join('') + '</ol></details>' +
       option('notes','包含我的补充要求',noteItems) + option('resources','包含参考链接',resourceItems) +
       (omittedItems ? '<div class="wf-share-omitted"><strong>以下 Skill 不会导出</strong><ul class="wf-preview-list">' + omittedItems + '</ul></div>' : '') +
@@ -580,6 +674,12 @@
     return 'spark';
   }
 
+  function portButton(direction, title, finish = false) {
+    const label = direction === 'out' ? '从「'+title+'」拉线' : '连接到「'+title+'」';
+    return '<button type="button" class="wf-port" data-port="'+direction+'"' + (finish ? ' data-finish' : '') +
+      ' aria-label="'+esc(label)+'" title="'+esc(label)+'"></button>';
+  }
+
   function renderStage(workflow, stage, index, byId) {
     const number = String(index + 1).padStart(2,'0');
     const stepAttrs = ' data-step="'+esc(stage.id)+'"';
@@ -589,7 +689,7 @@
       const profile = skill && describeSkill(skill);
       const target = stepAttrs+' data-target="'+esc(id)+'"';
       return '<div class="wf-node" data-wf-node="'+esc(id)+'" data-tone="'+categoryIcon(skill)+'">'+
-        '<i class="wf-port" data-port="in" aria-hidden="true"></i><i class="wf-port" data-port="out" aria-hidden="true"></i>'+
+        portButton('in',title)+portButton('out',title)+
         '<button type="button" class="wf-node-open" data-wf-action="node" aria-expanded="false" aria-controls="wf-node-panel" '+target+'>'+
         '<span class="wf-node-heading"><span class="wf-node-icon">'+icon(categoryIcon(skill))+'</span><strong>'+esc(title)+'</strong></span>'+
         (profile ? '<span class="wf-node-value"><b>给它</b>'+esc(profile.input)+'</span>'+
@@ -626,7 +726,7 @@
     const names = workflow.stages.filter(step=>step.skillIds.length).map(step=>step.title);
     if (!names.length) return '选好第一张 Skill 后，这里会列出你要准备的材料。';
     const sequence = names.length > 3 ? [names[0], '…', names.at(-1)] : names;
-    return '按「'+sequence.join(' → ')+'」推进。' + (output.length ? '最后一步预计交付'+output.join('、')+'。' : '');
+    return '按「'+sequence.join(' → ')+'」推进。' + (output.length ? (workflow.links ? '终点预计交付' : '最后一步预计交付')+output.join('、')+'。' : '');
   }
 
   function issueAction(issue, review) {
@@ -643,14 +743,14 @@
     const result = analyze(workflow,byId);
     const review = result.reviewNeeded && reviewCandidate(workflow,byId,result.outputTags);
     return '<aside class="wf-terminal" data-wf-column aria-label="流程终点"><section class="wf-panel" data-wf-audit tabindex="-1">'+
-      '<i class="wf-port" data-port="in" aria-hidden="true"></i><h3>'+icon('check')+'配置审核</h3>'+
+      portButton('in','汇总成品',true)+'<h3>'+icon('check')+'配置审核</h3>'+
       '<span class="wf-status" data-status="'+result.status+'"><span aria-hidden="true">'+({ok:'✓',warn:'!',error:'×'})[result.status]+'</span>'+auditStatus[result.status]+'</span>'+
       (result.issues.length ? '<ul class="wf-issues" aria-label="审核建议" tabindex="0">'+result.issues.map(issue=>
         '<li data-level="'+issue.level+'" data-issue="'+issue.type+'">'+esc(issue.message)+issueAction(issue,review)+'</li>').join('')+'</ul>' :
         '<p>各步材料能接上，目前未发现重复或顺序问题。</p>')+
       '</section><span class="wf-terminal-link" aria-hidden="true"></span><section class="wf-panel wf-outcome" data-wf-outcome><h3>'+icon('spark')+'最终效果预期</h3>'+
       '<dl><div><dt>准备</dt><dd>'+esc(result.input.join('、') || '待选第一步')+'</dd></div>'+
-      '<div><dt>成品</dt><dd>'+esc(result.output.join('、') || '待选最后一步')+'</dd></div></dl>'+
+      '<div><dt>成品</dt><dd>'+esc(result.output.join('、') || (workflow.links ? '待连接交付项' : '待选最后一步'))+'</dd></div></dl>'+
       (result.outputTags.length ? '<div class="wf-outcome-tags">'+result.outputTags.map(tag=>'<span>'+esc(integration.tagLabel(tag))+'</span>').join('')+'</div>' : '')+
       '<p>'+esc(progressText(workflow,result.output))+'</p></section></aside>';
   }
@@ -669,6 +769,7 @@
       '<button type="button" data-wf-action="zoom-out" title="缩小" aria-label="缩小">−</button><output>100%</output>'+
       '<button type="button" data-wf-action="zoom-in" title="放大" aria-label="放大">＋</button>'+
       '<button type="button" class="wf-center" data-wf-action="center" title="居中定位" aria-label="居中定位">'+icon('focus')+'<span>居中定位</span></button></div>'+
+      '<div class="wf-link-tip" role="status" hidden>拖到另一张卡片的左端口，或拖到空白处添加下一步。按 Esc 取消。</div>'+
       '<aside id="wf-node-panel" class="wf-drawer" aria-label="节点属性" aria-hidden="true" inert></aside></div>'+
       '<dialog class="wf-picker wf-canvas-picker" aria-labelledby="wf-picker-title"><div class="wf-picker-inner">'+
       '<header class="wf-picker-head"><h2 id="wf-picker-title"></h2>'+action('关闭','close-picker')+'</header>'+
@@ -716,6 +817,7 @@
       (step.skillIds.length > 1 ? action('拆为串联','split-skill',{extra:target,kind:'secondary'}) :
         action('转为并行',canMerge ? 'merge-skill' : 'pick-skill',{extra:target,kind:'secondary'}))+
       action('删除节点','remove-skill',{extra:target,kind:'danger'})+'</div></section>'+
+      nodeConnections(workflow,state.node,new Map(skillList().map(row=>[row.id,row])))+
       '<section class="wf-drawer-section"><h3>参考网站</h3>'+
       (resources ? '<ul class="wf-drawer-links">'+resources+'</ul>' : '')+
       (step.resourceUrls.length < 1 ? action('＋ 添加参考网站','pick-resource',{kind:'secondary'}) : '')+'</section>';
@@ -740,7 +842,8 @@
       });
       host.addEventListener('keydown', event => {
         if (event.key !== 'Escape' || host.querySelector('dialog[open]')) return;
-        if (state.menu) setMenu('',true);
+        if (state.link) cancelLink();
+        else if (state.menu) setMenu('',true);
         else if (state.node) showNode(null,true);
         else return;
         event.stopPropagation();
@@ -760,6 +863,7 @@
     const previous = canvas();
     const offset = previous && previous.dataset.workflow === current().id ? {left:previous.scrollLeft,top:previous.scrollTop} : null;
     state.canvasObserver?.disconnect();
+    cancelLink();
     cancelAnimationFrame(state.canvasFrame);
     state.canvasFrame = 0;
     state.picker = null;
@@ -782,6 +886,7 @@
     state.canvasObserver.observe(view);
     state.canvasObserver.observe(graph);
     bindPan(view);
+    bindLinks(view);
     showNode(state.node);
     if (focus) host.querySelector(focus)?.focus({preventScroll:true});
   }
@@ -824,10 +929,21 @@
       return {out, into, step:column.dataset.wfStep, terminal:columns[index+1].classList.contains('wf-terminal')};
     });
     const paths = ({out,into})=>out.flatMap(from=>into.map(to=>{
-      const bend = Math.max(14,(to.x-from.x)*.53);
-      return '<path d="M '+from.x+' '+from.y+' C '+(from.x+bend)+' '+from.y+', '+(to.x-bend)+' '+to.y+', '+to.x+' '+to.y+'"/>';
+      return wirePath(from,to);
     })).join('');
-    svg.innerHTML = gaps.map(paths).join('');
+    const links = current().links;
+    if (links) {
+      const ports = new Map([...graph.querySelectorAll('button[data-port]')].map(port=>
+        [JSON.stringify([port.dataset.port,endpointKey(portEndpoint(port))]),point(port)]));
+      svg.innerHTML = links.map(link=>{
+        const from = ports.get(JSON.stringify(['out',endpointKey(link.from)]));
+        const to = ports.get(JSON.stringify(['in',endpointKey(link.to)]));
+        return from && to ? wirePath(from,to) : '';
+      }).join('');
+    } else {
+      svg.innerHTML = gaps.map(paths).join('');
+    }
+    drawLinkPreview();
     const controls = graph.querySelector('.wf-wire-controls');
     if (controls.childElementCount !== gaps.length) {
       controls.innerHTML = gaps.map(gap=>action('＋',gap.terminal ? 'add-step' : 'insert-stage',{
@@ -840,6 +956,196 @@
       const button = controls.children[index];
       button.style.left = ((gap.out[0].x+gap.into[0].x)/2)+'px';
       button.style.top = ((centerY(gap.out)+centerY(gap.into))/2)+'px';
+    });
+  }
+
+  function wirePath(from, to, className = '') {
+    const bend = Math.max(14,Math.abs(to.x-from.x)*.53);
+    return '<path '+(className ? 'class="'+className+'" ' : '')+'d="M '+from.x+' '+from.y+' C '+
+      (from.x+bend)+' '+from.y+', '+(to.x-bend)+' '+to.y+', '+to.x+' '+to.y+'"/>';
+  }
+
+  function portEndpoint(port) {
+    if (port.hasAttribute('data-finish')) return null;
+    return {stageId:port.closest('[data-wf-step]').dataset.wfStep,skillId:port.closest('[data-wf-node]').dataset.wfNode};
+  }
+
+  function nodeConnections(workflow, selection, byId) {
+    const links = workflow.links || automaticLinks(workflow.stages);
+    const key = endpointKey({stageId:selection.stepId,skillId:selection.skillId});
+    const items = links.filter(link=>endpointKey(link.from)===key || endpointKey(link.to)===key);
+    if (!items.length) return '';
+    return '<section class="wf-drawer-section"><h3>节点连线</h3><ul class="wf-node-links">'+items.map(link=>{
+      const outbound = endpointKey(link.from)===key;
+      const other = outbound ? link.to : link.from;
+      const stage = other && workflow.stages.find(row=>row.id===other.stageId);
+      const name = other && stage ? nodeTitle(stage,other.skillId,byId.get(other.skillId)) : '汇总成品';
+      return '<li><span>'+esc((outbound?'连向 ':'接收自 ')+name)+'</span>'+
+        action('断开','unlink',{extra:'data-target="'+esc(connectionKey(link))+'" aria-label="'+esc('断开与'+name+'的连接')+'"'})+'</li>';
+    }).join('')+'</ul></section>';
+  }
+
+  function cancelLink() {
+    const active = state.link;
+    if (!active) return;
+    state.link = null;
+    cancelAnimationFrame(active.frame);
+    active.port.removeAttribute('data-link-origin');
+    active.target?.removeAttribute('data-link-target');
+    active.view.classList.remove('is-linking');
+    state.host?.querySelector('.wf-draft-wire')?.remove();
+    const tip = state.host?.querySelector('.wf-link-tip');
+    if (tip) tip.hidden = true;
+  }
+
+  function drawLinkPreview() {
+    const active = state.link;
+    if (!active || !active.port.isConnected) return;
+    const svg = active.view.querySelector('.wf-wires');
+    if (!svg) return;
+    const origin = svg.getBoundingClientRect();
+    const from = active.port.getBoundingClientRect();
+    const target = active.target?.getBoundingClientRect();
+    const at = (x,y)=>({x:(x-origin.left)/state.zoom,y:(y-origin.top)/state.zoom});
+    svg.querySelector('.wf-draft-wire')?.remove();
+    svg.insertAdjacentHTML('beforeend',wirePath(at(from.left+from.width/2,from.top+from.height/2),
+      target ? at(target.left+target.width/2,target.top+target.height/2) : at(active.x,active.y),'wf-draft-wire'));
+  }
+
+  function eligibleConnection(workflow, from, to) {
+    const index = end=>workflow.stages.findIndex(row=>row.id===end.stageId && row.skillIds.includes(end.skillId));
+    const start = index(from);
+    const finish = to ? index(to) : workflow.stages.length;
+    return start >= 0 && finish > start;
+  }
+
+  function linkTarget(view,x,y) {
+    const element = document.elementFromPoint(x,y);
+    if (!element || !view.contains(element)) return null;
+    return element.closest('button[data-port="in"]') ||
+      element.closest('[data-wf-node], [data-wf-audit]')?.querySelector('button[data-port="in"]') || null;
+  }
+
+  function trackLink(active, x, y) {
+    active.x = x;
+    active.y = y;
+    active.target?.removeAttribute('data-link-target');
+    const target = linkTarget(active.view,x,y);
+    const eligible = target && eligibleConnection(current(),active.from,portEndpoint(target));
+    active.target = eligible ? target : null;
+    if (active.target) active.target.setAttribute('data-link-target','');
+    drawLinkPreview();
+  }
+
+  function saveConnection(from, to) {
+    const workflow = current();
+    if (!eligibleConnection(workflow,from,to)) {
+      integration.notify('请连到右侧另一个阶段，或汇总成品。');
+      return;
+    }
+    const links = workflow.links || automaticLinks(workflow.stages);
+    const newLink = {from,to};
+    if (links.some(link=>connectionKey(link)===connectionKey(newLink))) {
+      integration.notify('这两个端口已连接');
+      return;
+    }
+    if (commitCanvas(workflow,{...workflow,links:[...links,newLink]})) {
+      draw('.wf-canvas');
+      integration.notify(workflow.isPreset?'已保存为个人副本并连接':'已连接节点');
+    }
+  }
+
+  function removeConnection(workflow, key) {
+    const links = workflow.links || automaticLinks(workflow.stages);
+    const remaining = links.filter(link=>connectionKey(link)!==key);
+    if (remaining.length === links.length) return;
+    if (commitCanvas(workflow,{...workflow,links:remaining})) {
+      draw('[data-wf-action="close-node"]');
+      integration.notify(workflow.isPreset?'已保存为个人副本并断开连接':'已断开连接');
+    }
+  }
+
+  function bindLinks(view) {
+    let dragClick = false;
+    function begin(port,x,y) {
+      cancelLink();
+      const active = {view,port,from:portEndpoint(port),x,y,frame:0,moved:false};
+      state.link = active;
+      port.setAttribute('data-link-origin','');
+      view.classList.add('is-linking');
+      state.host.querySelector('.wf-link-tip').hidden = false;
+      trackLink(active,x,y);
+      return active;
+    }
+    function moveFrame(active) {
+      if (state.link !== active || !active.dragging) return;
+      const rect = view.getBoundingClientRect();
+      const edge = 42;
+      const velocity = active.x < rect.left+edge ? -10 : active.x > rect.right-edge ? 10 : 0;
+      if (velocity) {
+        const prior = view.scrollLeft;
+        view.scrollLeft += velocity;
+        if (view.scrollLeft !== prior) trackLink(active,active.x,active.y);
+      }
+      active.frame = requestAnimationFrame(()=>moveFrame(active));
+    }
+    view.addEventListener('pointerdown',event=>{
+      dragClick = false;
+      const port = event.target.closest('button[data-port="out"]');
+      if (!port || !event.isPrimary || event.button !== 0) return;
+      const active = begin(port,event.clientX,event.clientY);
+      active.startX = event.clientX;
+      active.startY = event.clientY;
+      active.pointerId = event.pointerId;
+      active.dragging = true;
+      port.focus({preventScroll:true});
+      port.setPointerCapture(event.pointerId);
+      moveFrame(active);
+    });
+    view.addEventListener('pointermove',event=>{
+      const active = state.link;
+      if (!active || (active.dragging && active.pointerId !== event.pointerId)) return;
+      if (active.dragging && Math.hypot(event.clientX-active.startX,event.clientY-active.startY)>5) active.moved = true;
+      trackLink(active,event.clientX,event.clientY);
+    });
+    view.addEventListener('pointerup',event=>{
+      const active = state.link;
+      if (!active?.dragging || active.pointerId !== event.pointerId) return;
+      active.dragging = false;
+      cancelAnimationFrame(active.frame);
+      if (!active.moved) return;
+      dragClick = true;
+      const target = linkTarget(view,event.clientX,event.clientY);
+      const blank = document.elementFromPoint(event.clientX,event.clientY);
+      cancelLink();
+      if (target) {
+        saveConnection(active.from,portEndpoint(target));
+      } else if (blank && view.contains(blank) && !blank.closest('button, a, .wf-stage, .wf-terminal')) {
+        openPicker('insert',active.from.stageId,active.port,'',active.from);
+      }
+    });
+    view.addEventListener('pointercancel',cancelLink);
+    view.addEventListener('scroll',()=>{
+      if (state.link) trackLink(state.link,state.link.x,state.link.y);
+    },{passive:true});
+    view.addEventListener('click',event=>{
+      if (dragClick) { dragClick = false; return; }
+      const out = event.target.closest('button[data-port="out"]');
+      if (out) {
+        if (state.link?.port === out) return;
+        const box = out.getBoundingClientRect();
+        begin(out,box.left+box.width/2,box.top+box.height/2);
+        return;
+      }
+      if (!state.link) return;
+      const active = state.link;
+      const target = event.target.closest('button[data-port="in"]');
+      if (target) {
+        cancelLink();
+        saveConnection(active.from,portEndpoint(target));
+      } else if (!event.target.closest('button, a, .wf-stage, .wf-terminal')) {
+        cancelLink();
+      }
     });
   }
 
@@ -889,7 +1195,7 @@
       view.classList.remove('is-panning');
     });
     view.addEventListener('click',event=>{
-      if (!dragged && !event.target.closest('button,a,.wf-panel')) showNode(null);
+      if (!dragged && !state.link && !event.target.closest('button,a,.wf-panel')) showNode(null);
       dragged = false;
     });
     view.addEventListener('wheel',event=>{
@@ -939,7 +1245,11 @@
     const attaching = kind === 'skill' || kind === 'replace';
     const already = new Set((resources ? step?.resourceUrls : attaching ? step?.skillIds : []) || []);
     const preceding = kind === 'append' ? stages.at(-1) : stages[kind === 'insert' ? index : index - 1];
-    const outputs = preceding?.skillIds.flatMap(id=>profiles.get(id)?.outputTags || []) || [];
+    const links = current().links;
+    const predecessors = picker.linkFrom ? [picker.linkFrom.skillId] :
+      links && kind === 'replace' ? links.filter(link=>link.to?.stageId===stepId && link.to.skillId===replaceId).map(link=>link.from.skillId) :
+      preceding?.skillIds || [];
+    const outputs = predecessors.flatMap(id=>profiles.get(id)?.outputTags || []);
     const filter = state.host.querySelector('[data-wf-picker-purpose]').value;
     const source = resources
       ? resourceList().filter(row=>!already.has(allowedUrl(row.url)) && searcher([row.name,row.purpose,...(row.keywords || [])].join(' ')).includes(key))
@@ -963,13 +1273,14 @@
     ).join('') || '<li class="wf-empty">没有匹配项</li>';
   }
 
-  function openPicker(kind, stepId, button, replaceId = '') {
+  function openPicker(kind, stepId, button, replaceId = '', linkFrom = null) {
     if (document.querySelector('dialog[open]')) return;
+    cancelLink();
     const dialog = state.host.querySelector('.wf-canvas-picker');
     const resources = kind === 'resource';
     const skills = resources ? [] : skillList();
     const profiles = new Map(skills.map(skill=>[skill.id,describeSkill(skill)]));
-    state.picker = {kind,stepId,trigger:button,replaceId,skills,profiles};
+    state.picker = {kind,stepId,trigger:button,replaceId,skills,profiles,linkFrom};
     dialog.querySelector('h2').textContent = {resource:'添加参考网站',skill:'给这一步添加 Skill',append:'添加串联步骤',
       insert:'插入串联步骤',replace:'替换 Skill'}[kind];
     const select = dialog.querySelector('select');
@@ -993,18 +1304,23 @@
   function applyAuditFix(workflow, command, target, stepIndex) {
     const byId = new Map(skillList().map(skill=>[skill.id,skill]));
     const result = analyze(workflow,byId);
-    let stages, message;
+    let stages, message, revised;
     if (command === 'review-add') {
       const review = result.reviewNeeded && reviewCandidate(workflow,byId,result.outputTags);
       if (review?.id !== target) return;
-      stages = planInsertion(workflow,review,undefined,'复核交付结果').stages;
+      const plan = planInsertion(workflow,review,undefined,'复核交付结果');
+      stages = plan.stages;
+      revised = insertLinkedStage(workflow,stages,plan.stage);
       message = '已补入「'+skillTitle(review)+'」';
     } else {
       const issue = result.issues.find(item=>'audit-'+item.type === command &&
         item.fix?.stepIndex === stepIndex && item.fix.skillId === target);
       if (!issue) return;
       if (issue.type === 'parallel') {
-        stages = splitStage(workflow,stepIndex,target,byId.get(target)).stages;
+        const split = splitStage(workflow,stepIndex,target,byId.get(target));
+        stages = split.stages;
+        revised = withLinks(workflow,stages,links=>remapLinks(links,{stageId:workflow.stages[stepIndex].id,skillId:target},
+          {stageId:split.stage.id,skillId:target}));
         message = '已将「'+skillTitle(byId.get(target))+'」拆为下一步';
       } else {
         stages = workflow.stages.flatMap((step,index)=>{
@@ -1016,12 +1332,13 @@
       }
     }
 
-    if (!commitCanvas(workflow,{...workflow,stages},null)) return;
+    if (!commitCanvas(workflow,revised || withLinks(workflow,stages),null)) return;
     draw('[data-wf-audit]');
     integration.notify((workflow.isPreset ? '已复制到我的工作流，' : '')+message);
   }
 
   function commitCanvas(workflow, revised, selection = state.node) {
+    revised = withLinks(revised,revised.stages);
     if (workflow.isPreset) {
       const draft = cloneWorkflow(revised,availableName(workflow.name+'（副本）'));
       if (!save([...workflows(),draft],true)) return false;
@@ -1065,11 +1382,12 @@
     if (!picker) return;
     const skill = picker.skills.find(row=>row.id === target);
     const step = workflow.stages.find(row=>row.id === picker.stepId);
-    let stages, selection = state.node;
+    let stages, revisedWorkflow, selection = state.node;
     if (picker.kind === 'insert' || picker.kind === 'append') {
       const plan = skill && planInsertion(workflow,skill,picker.kind === 'insert' ? picker.stepId : undefined);
       if (!plan) return;
       stages = plan.stages;
+      revisedWorkflow = insertLinkedStage(workflow,stages,plan.stage,picker.kind === 'insert' ? picker.stepId : '',picker.linkFrom);
       if (picker.kind === 'append') selection = null;
     } else {
       if (!step) return;
@@ -1086,8 +1404,11 @@
         if (selection?.stepId === step.id && selection.skillId === picker.replaceId) selection = {stepId:step.id,skillId:target};
       }
       stages = workflow.stages.map(row=>row === step ? revised : row);
+      if (picker.kind === 'replace') revisedWorkflow = withLinks(workflow,stages,links=>remapLinks(links,
+        {stageId:step.id,skillId:picker.replaceId},{stageId:step.id,skillId:target}));
+      else if (picker.kind === 'skill') revisedWorkflow = linkParallelCard(workflow,stages,step,target);
     }
-    if (!commitCanvas(workflow,withStages(workflow,stages,skill),selection)) return;
+    if (!commitCanvas(workflow,withStages(revisedWorkflow || workflow,stages,skill),selection)) return;
     state.picker = null;
     state.host.querySelector('.wf-canvas-picker')?.close();
     draw(selection ? '[data-wf-action="close-node"]' : '.wf-canvas');
@@ -1101,16 +1422,21 @@
     const from = stages[index];
     const previous = stages[index-1];
     let selection = state.node;
-    let next = stages;
+    let next = stages, revised;
     if (command === 'up' || command === 'down') {
       const to = index+(command === 'up' ? -1 : 1);
       if (to < 0 || to >= stages.length) return;
       [stages[index],stages[to]] = [stages[to],stages[index]];
+      if (workflow.links && cleanLinks(workflow.links,stages).length !== workflow.links.length) {
+        integration.notify('这次移动会让连线反向。请先断开相关连线。');
+        return;
+      }
     } else if (command === 'split-skill') {
       const split = splitStage(workflow,index,target,skillList().find(row=>row.id === target));
       if (!split) return;
       next = split.stages;
       selection = {stepId:split.stage.id,skillId:target};
+      revised = withLinks(workflow,next,links=>remapLinks(links,{stageId:from.id,skillId:target},selection));
     } else if (command === 'merge-skill') {
       if (!from.skillIds.includes(target) || attachmentStatus(previous,'skillIds',target)) return;
       const remaining = keepNodeTitles({...from,skillIds:from.skillIds.filter(id=>id !== target)});
@@ -1119,6 +1445,7 @@
         custom ? {...previous.nodeTitles,[target]:custom} : previous.nodeTitles);
       stages.splice(index,1,...(remaining.skillIds.length || from.note || from.resourceUrls.length ? [remaining] : []));
       selection = {stepId:previous.id,skillId:target};
+      revised = withLinks(workflow,next,links=>remapLinks(links,{stageId:from.id,skillId:target},selection));
     } else if (command === 'remove-skill' || command === 'remove-resource') {
       const key = command === 'remove-skill' ? 'skillIds' : 'resourceUrls';
       if (!from[key].includes(target)) return;
@@ -1127,7 +1454,7 @@
       stages.splice(index,1,...(retain ? [revised] : []));
       if (command === 'remove-skill') selection = null;
     } else return;
-    if (!commitCanvas(workflow,{...workflow,stages:next},selection)) return;
+    if (!commitCanvas(workflow,revised || withLinks(workflow,next),selection)) return;
     draw(selection ? '[data-wf-action="close-node"]' : '.wf-canvas');
     if (workflow.isPreset) integration.notify('已保存为个人副本');
   }
@@ -1148,6 +1475,7 @@
     }
     if (state.menu && !event.target.closest('.wf-popover')) setMenu('');
     if (command === 'choose' && open(target)) { draw('.wf-current'); return; }
+    if (command === 'unlink') { removeConnection(workflow,target); return; }
     if (command === 'node') { showNode({stepId,skillId:target},true); return; }
     if (command === 'close-node') { showNode(null,true); return; }
     if (command === 'zoom-in' || command === 'zoom-out' || command === 'center') {

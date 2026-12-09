@@ -424,3 +424,53 @@ body[data-workshop] { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .wf-node-quick, .wf-drawer { transition: none; }
 }
+
+/* A larger hit area leaves the visual port and SVG anchor centered together. */
+.wf-workspace button.wf-port {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--wf-node-color,#a99bff);
+  background: transparent;
+  border: 0;
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+.wf-workspace button.wf-port::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: #151b2b;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  transition: background .12s, box-shadow .12s;
+}
+.wf-workspace button.wf-port:is(:hover,:focus-visible,[data-link-origin],[data-link-target])::before {
+  background: currentColor;
+  box-shadow: 0 0 0 4px #9b8dff3d;
+}
+.wf-canvas.is-linking { cursor: crosshair; user-select: none; }
+.wf-wires path.wf-draft-wire { stroke: #d1c2ff; stroke-width: 2; stroke-dasharray: 5 3; }
+.wf-link-tip {
+  position: absolute;
+  z-index: 4;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 20px);
+  padding: 6px 10px;
+  color: #e9e1ff;
+  background: #27203d;
+  border: 1px solid #6e5ca3;
+  border-radius: 8px;
+  pointer-events: none;
+  text-align: center;
+  font-size: 11px;
+}
+.wf-node-links { list-style: none; padding: 0; margin: 0; display: grid; gap: 5px; }
+.wf-node-links li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.wf-node-links span { overflow-wrap: anywhere; }

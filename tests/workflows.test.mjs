@@ -78,3 +78,33 @@ test('workflow audit validates typed handoffs and keeps uncertain matches provis
   assert(pending.reviewNeeded);
   assert(pending.issues.some(issue=>issue.type==='short'));
 });
+
+test('manual connections retain forward routes and reject stale, duplicate or reverse endpoints', () => {
+  const stage = (id,skillId)=>({id,title:id,skillIds:[skillId]});
+  const start = {stageId:'start',skillId:'writer'};
+  const end = {stageId:'end',skillId:'checker'};
+  const source = {id:'personal',name:'跳过中间阶段',stages:[stage('start','writer'),stage('middle','slides'),stage('end','checker')],
+    links:[{from:start,to:end},{from:end,to:null},{from:start,to:end},{from:end,to:start},{from:{...start,skillId:'missing'},to:end}]};
+  const [validated] = plain(workshop.validateWorkflows([source]));
+  assert.deepEqual(validated.links,source.links.slice(0,2));
+  const [empty] = plain(workshop.validateWorkflows([{...source,links:[]}]));
+  assert.deepEqual(empty.links,[]);
+});
+
+test('manual connection audit uses linked sources and the selected delivery endpoints', () => {
+  const stage = (id)=>({id,title:id,skillIds:[id]});
+  const make = (id,input,inputTags,output,outputTags,role)=>({id,title:id,input,inputTags,output,outputTags,role});
+  const samples = {
+    first:make('first','原网页',['web'],'网页',['web'],'generate'),
+    middle:make('middle','文稿',['doc'],'演示稿',['pptx'],'generate'),
+    last:make('last','浏览器页面',['web'],'检查记录',['doc'],'review')
+  };
+  const analyze = links=>plain(audit.analyze(['first','middle','last'].map(stage),id=>samples[id],tag=>tag,links));
+  const from = id=>({stageId:id,skillId:id});
+  assert(analyze().issues.some(issue=>issue.type==='bridge'));
+  const linked = analyze([{from:from('first'),to:from('last')},{from:from('first'),to:null}]);
+  assert(!linked.issues.some(issue=>issue.type==='bridge'));
+  assert(linked.issues.some(issue=>issue.type==='unlinked'));
+  assert.deepEqual(linked.input,['原网页','文稿']);
+  assert.deepEqual(linked.output,['网页']);
+});

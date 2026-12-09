@@ -5,8 +5,9 @@
     (outputs.length > 0 && inputs.length > 0 && inputs.every(tag=>generic.has(tag)));
   const unique = values => [...new Set(values.filter(Boolean))];
 
-  function analyze(stages, describe, label) {
+  function analyze(stages, describe, label, links) {
     const steps = stages.map(stage=>({
+      id:stage.id,
       title:stage.title,
       cards:stage.skillIds.map(id=>describe(id) || {id,title:id,missing:true,inputTags:[],outputTags:[]})
     }));
@@ -15,6 +16,19 @@
     const push = (type, level, message, fix) => issues.push({type,level,message,...(fix && {fix})});
     const tags = values => values.map(label).join('、') || '类型待确认';
     const seen = new Map(), alike = new Map();
+    const key = (stageId,skillId)=>JSON.stringify([stageId,skillId]);
+    const positions = new Map(steps.flatMap((step,index)=>step.cards.map(card=>
+      [key(step.id,card.id),{card,index}])));
+    const incoming = new Map(), outgoing = new Set(), finals = new Set();
+    for (const link of links || []) {
+      const from = key(link.from.stageId,link.from.skillId);
+      outgoing.add(from);
+      if (!link.to) { finals.add(from); continue; }
+      const to = key(link.to.stageId,link.to.skillId);
+      const prior = incoming.get(to) || [];
+      prior.push(positions.get(from));
+      incoming.set(to,prior);
+    }
 
     steps.forEach((step,index)=>{
       const position = '第 '+(index+1)+' 步';
@@ -29,10 +43,17 @@
         } else if (card.group) alike.set(card.group,card);
 
         const previous = steps[index-1];
-        const priorOutputs = unique(previous?.cards.flatMap(other=>other.outputTags) || []);
+        const currentKey = key(step.id,card.id);
+        const sources = links ? (incoming.get(currentKey) || []).filter(Boolean) :
+          (previous?.cards || []).map(other=>({card:other,index:index-1}));
+        const priorOutputs = unique(sources.flatMap(other=>other.card.outputTags));
+        if (links && !sources.length && !outgoing.has(currentKey)) {
+          push('unlinked','warn',position+'的「'+card.title+'」还没有连线。');
+        }
         if (priorOutputs.length && !accepts(priorOutputs,card.inputTags)) {
-          const fuzzy = card.estimated || previous.cards.some(other=>other.estimated || other.missing);
-          push('bridge',fuzzy?'warn':'error','第 '+index+' 步 → '+position+'：上一步给出'+tags(priorOutputs)+
+          const fuzzy = card.estimated || sources.some(other=>other.card.estimated || other.card.missing);
+          const priorSteps = unique(sources.map(other=>'第 '+(other.index+1)+' 步')).join('、');
+          push('bridge',fuzzy?'warn':'error',priorSteps+' → '+position+'：上游给出'+tags(priorOutputs)+
             '，「'+card.title+'」需要'+tags(card.inputTags)+'。'+(fuzzy?'建议对照原文再确认。':'可补一步转换，或另行提供材料。'));
         }
       }
@@ -60,11 +81,13 @@
     const reviewNeeded = known.length > 0 && known.some(card=>['generate','design','code'].includes(card.role)) && !known.some(card=>card.role==='review');
     if (reviewNeeded) push('review','warn','可以在末尾补一张审校卡，跑完后再核对成品。');
     if (known.some(card=>card.estimated)) push('estimated','warn','有些输入或产出是从简介推断的，运行前请看原文确认。');
-    const last = steps.at(-1)?.cards || [];
+    if (links && cards.length && !finals.size) push('no-finish','warn','还没有选定交付项，请把产出连到「配置审核」。');
+    const first = links ? [...positions].filter(([id])=>!incoming.has(id)).map(([,row])=>row.card) : steps[0]?.cards || [];
+    const last = links ? [...finals].map(id=>positions.get(id)?.card).filter(Boolean) : steps.at(-1)?.cards || [];
     return {
       issues, reviewNeeded, count:steps.length, parallel:steps.filter(step=>step.cards.length>1).length,
       status:issues.some(issue=>issue.level==='error')?'error':issues.length || !known.length?'warn':'ok',
-      input:unique(steps[0]?.cards.map(card=>card.input) || []),
+      input:unique(first.map(card=>card.input)),
       output:unique(last.map(card=>card.output)),
       outputTags:unique(last.flatMap(card=>card.outputTags))
     };
