@@ -50,17 +50,17 @@
         stepIds.add(step.id);
         const resourceUrls = uniqueStrings(step.resourceUrls ?? [], allowedUrl).map(allowedUrl);
         const skillIds = uniqueStrings(step.skillIds ?? (step.skillId ? [step.skillId] : []), validId);
-        const first = keepNodeTitles({id:step.id,title:step.title.trim(),skillIds,resourceUrls:[...new Set(resourceUrls)],note:step.note ?? ''},step.nodeTitles);
+        const first = keepNodeSettings({id:step.id,title:step.title.trim(),skillIds,resourceUrls:[...new Set(resourceUrls)],note:step.note ?? ''},step.nodeTitles,step.nodeOffsets);
         if (!legacy || skillIds.length < 2) {
           if (skillIds.length > 3) throw new TypeError('a stage may contain up to three Skills');
           return [first];
         }
         return skillIds.map((id,index)=>{
-          if (!index) return keepNodeTitles({...first,skillIds:[id]});
+          if (!index) return keepNodeSettings({...first,skillIds:[id]});
           let nextId = step.id.slice(0,270)+'_part'+index;
           while (reserved.has(nextId)) nextId += '_';
           reserved.add(nextId);
-          return keepNodeTitles({id:nextId,title:first.title+'（续 '+index+'）',skillIds:[id],resourceUrls:[],note:''},first.nodeTitles);
+          return keepNodeSettings({id:nextId,title:first.title+'（续 '+index+'）',skillIds:[id],resourceUrls:[],note:''},first.nodeTitles,first.nodeOffsets);
         });
       });
       return {id:workflow.id,name:workflow.name.trim(),description:(workflow.description || '').trim(),isPreset:false,stages,
@@ -68,11 +68,24 @@
     });
   }
 
-  function keepNodeTitles(stage, titles = stage.nodeTitles) {
-    const {nodeTitles, ...rest} = stage;
-    const entries = stage.skillIds.filter(id=>titles && Object.hasOwn(titles,id) && typeof titles[id] === 'string' && titles[id].trim())
+  const limitOffset = value => Math.max(-5000,Math.min(5000,Math.round(value)));
+
+  function keepNodeSettings(stage, titles = stage.nodeTitles, offsets = stage.nodeOffsets) {
+    const {nodeTitles, nodeOffsets, ...rest} = stage;
+    const names = stage.skillIds.filter(id=>titles && Object.hasOwn(titles,id) && typeof titles[id] === 'string' && titles[id].trim())
       .map(id=>[id,titles[id].trim()]);
-    return entries.length ? {...rest,nodeTitles:Object.fromEntries(entries)} : rest;
+    const positions = stage.skillIds.flatMap(id=>{
+      const value = offsets && Object.hasOwn(offsets,id) && offsets[id];
+      if (!value || !Number.isFinite(value.x) || !Number.isFinite(value.y)) return [];
+      const x = limitOffset(value.x), y = limitOffset(value.y);
+      return x || y ? [[id,{x,y}]] : [];
+    });
+    return {...rest,...(names.length && {nodeTitles:Object.fromEntries(names)}),
+      ...(positions.length && {nodeOffsets:Object.fromEntries(positions)})};
+  }
+
+  function nodeOffset(stage, id) {
+    return stage.nodeOffsets && Object.hasOwn(stage.nodeOffsets,id) ? stage.nodeOffsets[id] : {x:0,y:0};
   }
 
   function customNodeTitle(stage, id) {
@@ -189,6 +202,7 @@
     const stages = source.stages.map(step => ({
       id:makeId('st'), title:step.title, skillIds:[...step.skillIds],
       ...(step.nodeTitles && {nodeTitles:{...step.nodeTitles}}),
+      ...(step.nodeOffsets && {nodeOffsets:{...step.nodeOffsets}}),
       resourceUrls:[...step.resourceUrls], note:step.note || ''
     }));
     const stageIds = new Map(source.stages.map((stage,index)=>[stage.id,stages[index].id]));
@@ -315,9 +329,9 @@
   function splitStage(workflow, index, target, skill) {
     const from = workflow.stages[index];
     if (!from?.skillIds.includes(target) || from.skillIds.length < 2) return null;
-    const split = keepNodeTitles({...makeStep(), title:skill ? skillTitle(skill) : from.title+'（续）',skillIds:[target]},from.nodeTitles);
+    const split = keepNodeSettings({...makeStep(), title:skill ? skillTitle(skill) : from.title+'（续）',skillIds:[target]},from.nodeTitles,from.nodeOffsets);
     const stages = [...workflow.stages];
-    stages.splice(index,1,keepNodeTitles({...from,skillIds:from.skillIds.filter(id=>id !== target)}),split);
+    stages.splice(index,1,keepNodeSettings({...from,skillIds:from.skillIds.filter(id=>id !== target)}),split);
     return {stages,stage:split};
   }
 
@@ -411,7 +425,7 @@
   function sharePreview(workflow) {
     const items = new Map(skillList().map(row => [row.id,row]));
     const omitted = [];
-    const stages = workflow.stages.map((step,index) => keepNodeTitles({
+    const stages = workflow.stages.map((step,index) => keepNodeSettings({
       id:step.id, title:step.title, note:step.note || '', resourceUrls:step.resourceUrls.map(allowedUrl).filter(Boolean),
       skillIds:step.skillIds.filter(id => {
         const skill = items.get(id);
@@ -422,7 +436,7 @@
         }
         return true;
       })
-    },step.nodeTitles));
+    },step.nodeTitles,step.nodeOffsets));
     return {omitted,workflow:withLinks({id:workflow.id,name:workflow.name,description:workflow.description,isPreset:false,
       ...(workflow.links && {links:workflow.links})},stages)};
   }
@@ -675,7 +689,7 @@
   }
 
   function portButton(direction, title, finish = false) {
-    const label = direction === 'out' ? '从「'+title+'」拉线' : '连接到「'+title+'」';
+    const label = direction === 'out' ? '从「'+title+'」拉线' : '「'+title+'」的输入端口';
     return '<button type="button" class="wf-port" data-port="'+direction+'"' + (finish ? ' data-finish' : '') +
       ' aria-label="'+esc(label)+'" title="'+esc(label)+'"></button>';
   }
@@ -688,10 +702,12 @@
       const title = nodeTitle(stage, id, skill);
       const profile = skill && describeSkill(skill);
       const target = stepAttrs+' data-target="'+esc(id)+'"';
-      return '<div class="wf-node" data-wf-node="'+esc(id)+'" data-tone="'+categoryIcon(skill)+'">'+
+      const position = nodeOffset(stage,id);
+      const offset = position.x || position.y ? ' data-positioned style="--wf-node-x:'+position.x+'px;--wf-node-y:'+position.y+'px"' : '';
+      return '<div class="wf-node" data-wf-node="'+esc(id)+'" data-tone="'+categoryIcon(skill)+'"'+offset+'>'+
         portButton('in',title)+portButton('out',title)+
         '<button type="button" class="wf-node-open" data-wf-action="node" aria-expanded="false" aria-controls="wf-node-panel" '+target+'>'+
-        '<span class="wf-node-heading"><span class="wf-node-icon">'+icon(categoryIcon(skill))+'</span><strong>'+esc(title)+'</strong></span>'+
+        '<span class="wf-node-heading" title="拖动卡片 · 单击打开属性"><span class="wf-node-icon">'+icon(categoryIcon(skill))+'</span><strong>'+esc(title)+'</strong><span class="wf-node-grip" aria-hidden="true"></span></span>'+
         (profile ? '<span class="wf-node-value"><b>给它</b>'+esc(profile.input)+'</span>'+
           '<span class="wf-node-value"><b>产出</b>'+esc(profile.output)+'</span>' :
           '<span class="wf-node-value">目录中找不到此 Skill</span>')+
@@ -769,7 +785,8 @@
       '<button type="button" data-wf-action="zoom-out" title="缩小" aria-label="缩小">−</button><output>100%</output>'+
       '<button type="button" data-wf-action="zoom-in" title="放大" aria-label="放大">＋</button>'+
       '<button type="button" class="wf-center" data-wf-action="center" title="居中定位" aria-label="居中定位">'+icon('focus')+'<span>居中定位</span></button></div>'+
-      '<div class="wf-link-tip" role="status" hidden>拖到另一张卡片的左端口，或拖到空白处添加下一步。按 Esc 取消。</div>'+
+      (hasNodes ? '<div class="wf-gesture-hint">拖标题摆放 · 拖圆点连线</div>' : '')+
+      '<div class="wf-link-tip" role="status" hidden>拖到另一张卡片的端口，或拖到空白处添加下一步。按 Esc 取消。</div>'+
       '<aside id="wf-node-panel" class="wf-drawer" aria-label="节点属性" aria-hidden="true" inert></aside></div>'+
       '<dialog class="wf-picker wf-canvas-picker" aria-labelledby="wf-picker-title"><div class="wf-picker-inner">'+
       '<header class="wf-picker-head"><h2 id="wf-picker-title"></h2>'+action('关闭','close-picker')+'</header>'+
@@ -816,6 +833,7 @@
       action('后移一步','down',{extra:index + 1 === workflow.stages.length ? 'disabled' : '',kind:'secondary'})+
       (step.skillIds.length > 1 ? action('拆为串联','split-skill',{extra:target,kind:'secondary'}) :
         action('转为并行',canMerge ? 'merge-skill' : 'pick-skill',{extra:target,kind:'secondary'}))+
+      (step.nodeOffsets && Object.hasOwn(step.nodeOffsets,state.node.skillId) ? action('恢复节点位置','reset-node-position',{extra:target,kind:'secondary'}) : '')+
       action('删除节点','remove-skill',{extra:target,kind:'danger'})+'</div></section>'+
       nodeConnections(workflow,state.node,new Map(skillList().map(row=>[row.id,row])))+
       '<section class="wf-drawer-section"><h3>参考网站</h3>'+
@@ -842,7 +860,8 @@
       });
       host.addEventListener('keydown', event => {
         if (event.key !== 'Escape' || host.querySelector('dialog[open]')) return;
-        if (state.link) cancelLink();
+        if (state.cardDrag) abortCardDrag();
+        else if (state.link) cancelLink();
         else if (state.menu) setMenu('',true);
         else if (state.node) showNode(null,true);
         else return;
@@ -861,8 +880,12 @@
     const host = state.host;
     if (!host) return;
     const previous = canvas();
-    const offset = previous && previous.dataset.workflow === current().id ? {left:previous.scrollLeft,top:previous.scrollTop} : null;
+    const previousGraph = previous?.querySelector('.wf-graph');
+    const offset = previousGraph && previous.dataset.workflow === current().id ? {
+      left:previous.scrollLeft,top:previous.scrollTop,graphX:previousGraph.offsetLeft,graphY:previousGraph.offsetTop
+    } : null;
     state.canvasObserver?.disconnect();
+    abortCardDrag();
     cancelLink();
     cancelAnimationFrame(state.canvasFrame);
     state.canvasFrame = 0;
@@ -875,7 +898,7 @@
     const graph = view.querySelector('.wf-graph');
     state.zoom = offset ? state.zoom : initialScale(view,graph);
     setGeometry(view,graph);
-    if (offset) view.scrollTo(offset.left,offset.top);
+    if (offset) view.scrollTo(offset.left+graph.offsetLeft-offset.graphX,offset.top+graph.offsetTop-offset.graphY);
     state.canvasObserver = new ResizeObserver(()=>{
       if (state.canvasFrame) return;
       state.canvasFrame = requestAnimationFrame(()=>{
@@ -887,6 +910,7 @@
     state.canvasObserver.observe(graph);
     bindPan(view);
     bindLinks(view);
+    bindCardDrag(view,graph);
     showNode(state.node);
     if (focus) host.querySelector(focus)?.focus({preventScroll:true});
   }
@@ -902,11 +926,21 @@
     const scale = state.zoom;
     const centeredX = Math.max(0,(clientWidth-width*scale)/2);
     const centeredY = Math.max(0,(clientHeight-height*scale)/2);
-    world.style.width = Math.max(clientWidth,Math.ceil(width*scale)) + 'px';
-    world.style.height = Math.max(clientHeight,Math.ceil(height*scale)) + 'px';
-    graph.style.left = centeredX+'px';
-    graph.style.top = centeredY+'px';
     graph.style.transform = 'scale('+scale+')';
+    const origin = graph.getBoundingClientRect();
+    const bounds = {left:0,top:0,right:width,bottom:height};
+    for (const node of graph.querySelectorAll('.wf-node[style]')) {
+      const box = node.getBoundingClientRect();
+      bounds.left = Math.min(bounds.left,(box.left-origin.left)/scale-20);
+      bounds.top = Math.min(bounds.top,(box.top-origin.top)/scale-20);
+      bounds.right = Math.max(bounds.right,(box.right-origin.left)/scale+20);
+      bounds.bottom = Math.max(bounds.bottom,(box.bottom-origin.top)/scale+52);
+    }
+    const left = Math.max(centeredX,-bounds.left*scale), top = Math.max(centeredY,-bounds.top*scale);
+    graph.style.left = left+'px';
+    graph.style.top = top+'px';
+    world.style.width = Math.max(clientWidth,Math.ceil(left+bounds.right*scale))+'px';
+    world.style.height = Math.max(clientHeight,Math.ceil(top+bounds.bottom*scale))+'px';
     const zoom = state.host.querySelector('.wf-zoom');
     zoom.querySelector('output').textContent = Math.round(scale*100)+'%';
     zoom.querySelector('[data-wf-action="zoom-out"]').disabled = scale <= .45;
@@ -1008,8 +1042,10 @@
     const target = active.target?.getBoundingClientRect();
     const at = (x,y)=>({x:(x-origin.left)/state.zoom,y:(y-origin.top)/state.zoom});
     svg.querySelector('.wf-draft-wire')?.remove();
-    svg.insertAdjacentHTML('beforeend',wirePath(at(from.left+from.width/2,from.top+from.height/2),
-      target ? at(target.left+target.width/2,target.top+target.height/2) : at(active.x,active.y),'wf-draft-wire'));
+    const fixed = at(from.left+from.width/2,from.top+from.height/2);
+    const free = target ? at(target.left+target.width/2,target.top+target.height/2) : at(active.x,active.y);
+    const [start,end] = active.direction === 'out' ? [fixed,free] : [free,fixed];
+    svg.insertAdjacentHTML('beforeend',wirePath(start,end,'wf-draft-wire'));
   }
 
   function eligibleConnection(workflow, from, to) {
@@ -1019,19 +1055,26 @@
     return start >= 0 && finish > start;
   }
 
-  function linkTarget(view,x,y) {
+  function linkTarget(active,x,y) {
     const element = document.elementFromPoint(x,y);
-    if (!element || !view.contains(element)) return null;
-    return element.closest('button[data-port="in"]') ||
-      element.closest('[data-wf-node], [data-wf-audit]')?.querySelector('button[data-port="in"]') || null;
+    if (!element || !active.view.contains(element)) return null;
+    const direction = active.direction === 'out' ? 'in' : 'out';
+    const selector = 'button[data-port="'+direction+'"]';
+    return element.closest(selector) ||
+      element.closest('[data-wf-node], [data-wf-audit]')?.querySelector(selector) || null;
+  }
+
+  function linkEndpoints(active, target) {
+    const endpoint = portEndpoint(target);
+    return active.direction === 'out' ? [active.endpoint,endpoint] : [endpoint,active.endpoint];
   }
 
   function trackLink(active, x, y) {
     active.x = x;
     active.y = y;
     active.target?.removeAttribute('data-link-target');
-    const target = linkTarget(active.view,x,y);
-    const eligible = target && eligibleConnection(current(),active.from,portEndpoint(target));
+    const target = linkTarget(active,x,y);
+    const eligible = target && eligibleConnection(current(),...linkEndpoints(active,target));
     active.target = eligible ? target : null;
     if (active.target) active.target.setAttribute('data-link-target','');
     drawLinkPreview();
@@ -1040,7 +1083,7 @@
   function saveConnection(from, to) {
     const workflow = current();
     if (!eligibleConnection(workflow,from,to)) {
-      integration.notify('请连到右侧另一个阶段，或汇总成品。');
+      integration.notify('请从上游连到后续阶段，或连到汇总成品。');
       return;
     }
     const links = workflow.links || automaticLinks(workflow.stages);
@@ -1069,11 +1112,15 @@
     let dragClick = false;
     function begin(port,x,y) {
       cancelLink();
-      const active = {view,port,from:portEndpoint(port),x,y,frame:0,moved:false};
+      const active = {view,port,endpoint:portEndpoint(port),direction:port.dataset.port,x,y,frame:0,moved:false};
       state.link = active;
       port.setAttribute('data-link-origin','');
       view.classList.add('is-linking');
-      state.host.querySelector('.wf-link-tip').hidden = false;
+      const tip = state.host.querySelector('.wf-link-tip');
+      tip.textContent = active.direction === 'out' ?
+        '连到下游端口，或拖到空白处添加下一步。按 Esc 取消。' :
+        '拖到需要接收的上游输出端口。按 Esc 取消。';
+      tip.hidden = false;
       trackLink(active,x,y);
       return active;
     }
@@ -1091,8 +1138,9 @@
     }
     view.addEventListener('pointerdown',event=>{
       dragClick = false;
-      const port = event.target.closest('button[data-port="out"]');
-      if (!port || !event.isPrimary || event.button !== 0) return;
+      const port = event.target.closest('button[data-port]');
+      if (!port || !event.isPrimary || event.button !== 0 ||
+          (state.link && state.link.direction!==port.dataset.port)) return;
       const active = begin(port,event.clientX,event.clientY);
       active.startX = event.clientX;
       active.startY = event.clientY;
@@ -1115,13 +1163,14 @@
       cancelAnimationFrame(active.frame);
       if (!active.moved) return;
       dragClick = true;
-      const target = linkTarget(view,event.clientX,event.clientY);
+      const target = linkTarget(active,event.clientX,event.clientY);
       const blank = document.elementFromPoint(event.clientX,event.clientY);
       cancelLink();
       if (target) {
-        saveConnection(active.from,portEndpoint(target));
-      } else if (blank && view.contains(blank) && !blank.closest('button, a, .wf-stage, .wf-terminal')) {
-        openPicker('insert',active.from.stageId,active.port,'',active.from);
+        saveConnection(...linkEndpoints(active,target));
+      } else if (active.direction === 'out' && blank && view.contains(blank) &&
+          !blank.closest('button, a, .wf-node, .wf-terminal, .wf-parallel-label')) {
+        openPicker('insert',active.endpoint.stageId,active.port,'',active.endpoint);
       }
     });
     view.addEventListener('pointercancel',cancelLink);
@@ -1130,20 +1179,18 @@
     },{passive:true});
     view.addEventListener('click',event=>{
       if (dragClick) { dragClick = false; return; }
-      const out = event.target.closest('button[data-port="out"]');
-      if (out) {
-        if (state.link?.port === out) return;
-        const box = out.getBoundingClientRect();
-        begin(out,box.left+box.width/2,box.top+box.height/2);
-        return;
-      }
-      if (!state.link) return;
+      const port = event.target.closest('button[data-port]');
       const active = state.link;
-      const target = event.target.closest('button[data-port="in"]');
-      if (target) {
-        cancelLink();
-        saveConnection(active.from,portEndpoint(target));
-      } else if (!event.target.closest('button, a, .wf-stage, .wf-terminal')) {
+      if (port) {
+        if (active?.port === port) return;
+        if (active && active.direction !== port.dataset.port) {
+          cancelLink();
+          saveConnection(...linkEndpoints(active,port));
+          return;
+        }
+        const box = port.getBoundingClientRect();
+        begin(port,box.left+box.width/2,box.top+box.height/2);
+      } else if (active && !event.target.closest('button, a, .wf-node, .wf-terminal')) {
         cancelLink();
       }
     });
@@ -1204,6 +1251,111 @@
       event.preventDefault();
       view.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : 1);
     },{passive:false});
+  }
+
+  function paintNodeOffset(node, position) {
+    node.style.setProperty('--wf-node-x',position.x+'px');
+    node.style.setProperty('--wf-node-y',position.y+'px');
+  }
+
+  function abortCardDrag() {
+    const drag = state.cardDrag;
+    if (!drag) return;
+    state.cardDrag = null;
+    cancelAnimationFrame(drag.frame);
+    drag.node.removeAttribute('data-dragging');
+    if (drag.button.hasPointerCapture(drag.pointerId)) drag.button.releasePointerCapture(drag.pointerId);
+    if (!drag.active) return;
+    paintNodeOffset(drag.node,drag.original);
+    drawWires(drag.graph,drag.graph.offsetWidth,drag.graph.offsetHeight,state.zoom);
+  }
+
+  function saveNodeOffset(stepId, skillId, position) {
+    const workflow = current();
+    const stages = workflow.stages.map(step=>step.id===stepId ?
+      keepNodeSettings(step,step.nodeTitles,{...step.nodeOffsets,[skillId]:position}) : step);
+    if (!commitCanvas(workflow,{...workflow,stages})) return false;
+    draw();
+    if (workflow.isPreset) integration.notify('已保存节点位置到个人副本');
+    return true;
+  }
+
+  function bindCardDrag(view, graph) {
+    let swallowClick = false;
+
+    function paint(drag) {
+      const graphBox = graph.getBoundingClientRect();
+      const dx = drag.x-drag.startX-(graphBox.left-drag.graphX);
+      const dy = drag.y-drag.startY-(graphBox.top-drag.graphY);
+      drag.position = {x:limitOffset(drag.original.x+dx/state.zoom),y:limitOffset(drag.original.y+dy/state.zoom)};
+      paintNodeOffset(drag.node,drag.position);
+      drawWires(graph,graph.offsetWidth,graph.offsetHeight,state.zoom);
+    }
+
+    function tick(drag) {
+      drag.frame = 0;
+      if (state.cardDrag !== drag) return;
+      const rect = view.getBoundingClientRect();
+      const delta = (value,min,max)=>value<min+25 ? -9 : value>max-25 ? 9 : 0;
+      const x = delta(drag.x,rect.left,rect.right), y = delta(drag.y,rect.top,rect.bottom);
+      if (x || y) view.scrollBy(x,y);
+      paint(drag);
+      if (x || y) drag.frame = requestAnimationFrame(()=>tick(drag));
+    }
+
+    view.addEventListener('pointerdown',event=>{
+      swallowClick = false;
+      const button = event.target.closest('.wf-node-open');
+      if (!button || state.link || !event.isPrimary || event.button !== 0) return;
+      const {step:stepId,target:skillId} = button.dataset;
+      const step = current().stages.find(row=>row.id===stepId);
+      const box = graph.getBoundingClientRect();
+      state.cardDrag = {button,node:button.closest('.wf-node'),graph,stepId,skillId,pointerId:event.pointerId,
+        original:nodeOffset(step,skillId),startX:event.clientX,startY:event.clientY,graphX:box.left,graphY:box.top};
+    });
+
+    view.addEventListener('pointermove',event=>{
+      const drag = state.cardDrag;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      if (!drag.active) {
+        if (Math.hypot(event.clientX-drag.startX,event.clientY-drag.startY)<6) return;
+        drag.active = true;
+        swallowClick = true;
+        drag.button.setPointerCapture(event.pointerId);
+        drag.node.setAttribute('data-dragging','');
+      }
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      if (!drag.frame) drag.frame = requestAnimationFrame(()=>tick(drag));
+    });
+
+    view.addEventListener('pointerup',event=>{
+      const drag = state.cardDrag;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      if (!drag.active) { state.cardDrag = null; return; }
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      paint(drag);
+      state.cardDrag = null;
+      cancelAnimationFrame(drag.frame);
+      drag.node.removeAttribute('data-dragging');
+      if ((drag.position.x !== drag.original.x || drag.position.y !== drag.original.y) &&
+          !saveNodeOffset(drag.stepId,drag.skillId,drag.position)) {
+        paintNodeOffset(drag.node,drag.original);
+        drawWires(graph,graph.offsetWidth,graph.offsetHeight,state.zoom);
+      }
+    });
+    view.addEventListener('pointercancel',abortCardDrag);
+    view.addEventListener('lostpointercapture',event=>{
+      const drag = state.cardDrag;
+      if (drag?.pointerId === event.pointerId && drag.button === event.target) abortCardDrag();
+    });
+    view.addEventListener('click',event=>{
+      if (!swallowClick) return;
+      swallowClick = false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    },true);
   }
 
   function setMenu(name, restoreFocus = false) {
@@ -1326,7 +1478,7 @@
         stages = workflow.stages.flatMap((step,index)=>{
           if (index !== stepIndex) return [step];
           const skillIds = step.skillIds.filter(id=>id !== target);
-          return skillIds.length || step.note || step.resourceUrls.length ? [keepNodeTitles({...step,skillIds})] : [];
+          return skillIds.length || step.note || step.resourceUrls.length ? [keepNodeSettings({...step,skillIds})] : [];
         });
         message = '已移除后面重复的「'+skillTitle(byId.get(target))+'」';
       }
@@ -1400,7 +1552,9 @@
         if (!step.skillIds.includes(picker.replaceId) || step.skillIds.includes(target)) return;
         revised.skillIds = step.skillIds.map(id=>id === picker.replaceId ? target : id);
         const oldTitle = customNodeTitle(step,picker.replaceId);
-        revised = keepNodeTitles(revised,oldTitle ? {...step.nodeTitles,[target]:oldTitle} : step.nodeTitles);
+        const oldOffset = nodeOffset(step,picker.replaceId);
+        revised = keepNodeSettings(revised,oldTitle ? {...step.nodeTitles,[target]:oldTitle} : step.nodeTitles,
+          {...step.nodeOffsets,[target]:oldOffset});
         if (selection?.stepId === step.id && selection.skillId === picker.replaceId) selection = {stepId:step.id,skillId:target};
       }
       stages = workflow.stages.map(row=>row === step ? revised : row);
@@ -1436,20 +1590,21 @@
       if (!split) return;
       next = split.stages;
       selection = {stepId:split.stage.id,skillId:target};
-      revised = withLinks(workflow,next,links=>remapLinks(links,{stageId:from.id,skillId:target},selection));
+      revised = withLinks(workflow,next,links=>remapLinks(links,{stageId:from.id,skillId:target},{stageId:selection.stepId,skillId:target}));
     } else if (command === 'merge-skill') {
       if (!from.skillIds.includes(target) || attachmentStatus(previous,'skillIds',target)) return;
-      const remaining = keepNodeTitles({...from,skillIds:from.skillIds.filter(id=>id !== target)});
+      const remaining = keepNodeSettings({...from,skillIds:from.skillIds.filter(id=>id !== target)});
       const custom = customNodeTitle(from,target);
-      stages[index-1] = keepNodeTitles({...previous,skillIds:[...previous.skillIds,target]},
-        custom ? {...previous.nodeTitles,[target]:custom} : previous.nodeTitles);
+      stages[index-1] = keepNodeSettings({...previous,skillIds:[...previous.skillIds,target]},
+        custom ? {...previous.nodeTitles,[target]:custom} : previous.nodeTitles,
+        {...previous.nodeOffsets,[target]:nodeOffset(from,target)});
       stages.splice(index,1,...(remaining.skillIds.length || from.note || from.resourceUrls.length ? [remaining] : []));
       selection = {stepId:previous.id,skillId:target};
-      revised = withLinks(workflow,next,links=>remapLinks(links,{stageId:from.id,skillId:target},selection));
+      revised = withLinks(workflow,next,links=>remapLinks(links,{stageId:from.id,skillId:target},{stageId:selection.stepId,skillId:target}));
     } else if (command === 'remove-skill' || command === 'remove-resource') {
       const key = command === 'remove-skill' ? 'skillIds' : 'resourceUrls';
       if (!from[key].includes(target)) return;
-      const revised = keepNodeTitles({...from,[key]:from[key].filter(value=>value !== target)});
+      const revised = keepNodeSettings({...from,[key]:from[key].filter(value=>value !== target)});
       const retain = command === 'remove-resource' || revised.skillIds.length || from.note || from.resourceUrls.length || stages.length === 1;
       stages.splice(index,1,...(retain ? [revised] : []));
       if (command === 'remove-skill') selection = null;
@@ -1475,6 +1630,10 @@
     }
     if (state.menu && !event.target.closest('.wf-popover')) setMenu('');
     if (command === 'choose' && open(target)) { draw('.wf-current'); return; }
+    if (command === 'reset-node-position' && state.node) {
+      saveNodeOffset(state.node.stepId,state.node.skillId,{x:0,y:0});
+      return;
+    }
     if (command === 'unlink') { removeConnection(workflow,target); return; }
     if (command === 'node') { showNode({stepId,skillId:target},true); return; }
     if (command === 'close-node') { showNode(null,true); return; }

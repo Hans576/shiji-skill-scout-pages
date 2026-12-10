@@ -108,3 +108,13 @@ test('manual connection audit uses linked sources and the selected delivery endp
   assert.deepEqual(linked.input,['原网页','文稿']);
   assert.deepEqual(linked.output,['网页']);
 });
+
+test('saved canvas offsets follow only matching cards and reject malformed positions', () => {
+  const source = {id:'layout',name:'节点摆放',stages:[{
+    id:'stage',title:'整理',skillIds:['a','b','c'],
+    nodeOffsets:{a:{x:34.4,y:-123.6},b:{x:0,y:0},c:{x:'18',y:20},unused:{x:200,y:100}}
+  }]};
+  const [validated] = plain(workshop.validateWorkflows([source]));
+  assert.deepEqual(validated.stages[0].nodeOffsets,{a:{x:34,y:-124}});
+  assert.deepEqual(plain(workshop.validateWorkflows([validated]))[0],validated);
+});
