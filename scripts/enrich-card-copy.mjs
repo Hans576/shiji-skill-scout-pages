@@ -1,15 +1,14 @@
 import {readFileSync, writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import vm from 'node:vm';
+import { readCatalog } from './read-catalog.mjs';
 
 const site = new URL('../site/', import.meta.url);
 const file = new URL('skill-card-copy.js', site);
 const html = readFileSync(new URL('index.html', site), 'utf8');
-const catalogMatch = html.match(/<script id="catalog-data" type="application\/json">([\s\S]*?)<\/script>/);
-if (!catalogMatch) throw new Error('catalog-data is missing');
 const notesMatch = html.match(/<script id="priority-skill-notes" type="application\/json">([\s\S]*?)<\/script>/);
 const notes = notesMatch ? JSON.parse(notesMatch[1]) : {};
-const catalog = JSON.parse(catalogMatch[1]).skills.map(skill=>({...skill,skillNotes:notes[skill.id]}));
+const catalog = readCatalog(new URL('catalog-data.js', site)).skills.map(skill=>({...skill,skillNotes:notes[skill.id]}));
 const byId = new Map(catalog.map(skill=>[skill.id,skill]));
 const radar = JSON.parse(readFileSync(new URL('data/radar.json', site), 'utf8'));
 const source = readFileSync(file, 'utf8');

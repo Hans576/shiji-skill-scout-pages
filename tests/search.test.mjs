@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { readCatalog } from '../scripts/read-catalog.mjs';
 
 const readSite = name => readFileSync(new URL('../site/' + name, import.meta.url), 'utf8');
 const html = readSite('index.html');
 const data = id => JSON.parse(html.split(`<script id="${id}" type="application/json">`)[1].split('</script>')[0]);
 const notes = data('priority-skill-notes');
-const catalog = data('catalog-data').skills.filter(skill => /^https?:/.test(skill.sourceUrl || ''))
+const catalog = readCatalog(new URL('../site/catalog-data.js', import.meta.url)).skills.filter(skill => /^https?:/.test(skill.sourceUrl || ''))
   .map(skill => notes[skill.id] ? {...skill, skillNotes:notes[skill.id]} : skill);
 const context = vm.createContext({URL,githubEntry(value) {
   try {
@@ -17,9 +18,7 @@ const context = vm.createContext({URL,githubEntry(value) {
   return null;
 }});
 for (const path of ['skill-card-copy.js','skill-labels.js']) vm.runInContext(readSite(path),context,{filename:path});
-const start = html.indexOf('// Offline search for the local catalog.');
-assert.ok(start >= 0, 'Find the search script used by the discovery page');
-vm.runInContext(html.slice(start,html.indexOf('</script>',start)),context,{filename:'index.html'});
+vm.runInContext(readSite('search.js'),context,{filename:'search.js'});
 const {rank,directions,inDirection,needsClarification} = context.ScoutSearch;
 
 test('ranks skills by requested task and output in everyday Chinese', () => {
@@ -74,4 +73,17 @@ test('recognizes broad video, document and spreadsheet requests before choosing 
   }
   assert.equal(needsClarification('我想找个工具帮个忙！'),true);
   assert.equal(needsClarification('pkvz049tz782不存在'),false);
+});
+
+test('includes original descriptions loaded after the first search', () => {
+  const skill = {id:'lazy-description-example',name:'sample',titleZh:'通用示例'};
+  const query = 'stereoscopic calibration';
+  const {score, setOriginalDescriptions} = context.ScoutSearch;
+  assert.equal(score(skill,query),0);
+  setOriginalDescriptions({[skill.id]:'Supports stereoscopic calibration for an image pair.'});
+  try {
+    assert.ok(score(skill,query) > 0);
+  } finally {
+    setOriginalDescriptions({});
+  }
 });

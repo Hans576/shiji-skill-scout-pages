@@ -10,30 +10,19 @@
   margin-bottom: 14px;
 }
 
-.discovery-hero-art {
-  --discovery-height: 365px;
-  --discovery-wash: #7467df21;
-  --discovery-cool: #59aeca1a;
+#discovery-backdrop {
   position: absolute;
   z-index: -1;
   inset: 0 0 auto;
-  height: var(--discovery-height);
+  height: clamp(440px, 77vh, 710px);
   pointer-events: none;
-  background: radial-gradient(ellipse at 35% 46%, var(--discovery-wash), transparent 68%),
-    radial-gradient(ellipse at 65% 44%, var(--discovery-cool), transparent 67%);
-  mask-image: linear-gradient(180deg, transparent, #000 16%, #000 65%, transparent),
-    linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
-  mask-composite: intersect;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 48%, rgba(0,0,0,.45) 76%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 48%, rgba(0,0,0,.45) 76%, transparent 100%);
 }
 
-.discovery-hero-art[hidden] { display: none; }
+#discovery-backdrop[hidden] { display: none; }
 
-[data-theme="dark"] .discovery-hero-art {
-  --discovery-wash: #6560e348;
-  --discovery-cool: #4788b32f;
-}
-
-.discovery-hero-art canvas {
+#discovery-backdrop canvas {
   display: block;
   width: 100%;
   height: 100%;
@@ -81,7 +70,7 @@
   .is-discovery .discovery-search-shell { min-height: 133px; padding: 18px 0; }
   .is-discovery .discovery-search-content { width: 100%; }
   .discovery-hero-title { margin-bottom: 11px; font-size: 29px; }
-  .discovery-hero-art { opacity: .56; }
+  #discovery-backdrop { height: clamp(420px, 72vh, 560px); }
   .discovery-hero-submit { min-width: 55px; font-size: 14px; }
   #filter-region.is-discovery .discovery-search-shell #search-input { padding-inline: 35px 44px; font-size: 13px; }
 }

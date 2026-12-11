@@ -4,6 +4,8 @@
   const shareApp = 'skill-scout-workflow';
   const state = { tab: 'preset', selected: '', node: null, zoom: 1, picker: null, host: null, dirty: false };
   const presets = globalThis.ScoutWorkflowPresets || [];
+  const historyByWorkflow = new Map();
+  const historyLimit = 10;
   const searcher = value => String(value || '').normalize('NFKC').trim().toLocaleLowerCase();
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   let integration;
@@ -198,9 +200,9 @@
     return {...workflow, stages, name:unnamed && firstAttachment ? nameForSkill(firstSkill) : workflow.name};
   }
 
-  function cloneWorkflow(source, name) {
+  function cloneWorkflow(source, name, existingIds = new Map()) {
     const stages = source.stages.map(step => ({
-      id:makeId('st'), title:step.title, skillIds:[...step.skillIds],
+      id:existingIds.get(step.id) || makeId('st'), title:step.title, skillIds:[...step.skillIds],
       ...(step.nodeTitles && {nodeTitles:{...step.nodeTitles}}),
       ...(step.nodeOffsets && {nodeOffsets:{...step.nodeOffsets}}),
       resourceUrls:[...step.resourceUrls], note:step.note || ''
@@ -217,15 +219,43 @@
     return true;
   }
 
-  function updateWorkflow(id, transform) {
-    let found = false;
-    const next = workflows().map(workflow => {
-      if (workflow.id !== id) return workflow;
-      found = true;
-      const revised = transform(workflow);
-      return withLinks(revised,revised.stages);
-    });
-    return found && save(next);
+  function rememberWorkflow(workflow) {
+    const history = historyByWorkflow.get(workflow.id) || [];
+    history.push(structuredClone(workflow));
+    if (history.length > historyLimit) history.shift();
+    historyByWorkflow.set(workflow.id,history);
+  }
+
+  function updateWorkflow(id, transform, record = true) {
+    const rows = workflows();
+    const before = rows.find(row=>row.id===id);
+    if (!before) return false;
+    const revised = transform(before);
+    const after = withLinks(revised,revised.stages);
+    if (JSON.stringify(before) === JSON.stringify(after)) return true;
+    if (!save(rows.map(row=>row.id===id ? after : row))) return false;
+    if (record) rememberWorkflow(before);
+    return true;
+  }
+
+  function undoWorkflow(workflow) {
+    const history = historyByWorkflow.get(workflow.id);
+    const snapshot = history?.at(-1);
+    if (!snapshot || !updateWorkflow(workflow.id,()=>snapshot,false)) return;
+    history.pop();
+    draw('[data-wf-action="undo"]:enabled');
+    integration.notify('已撤销上一步');
+  }
+
+  function organizeCanvas(workflow) {
+    const hasOffsets = workflow.stages.some(step=>step.nodeOffsets);
+    if (hasOffsets) {
+      const stages = workflow.stages.map(step=>keepNodeSettings({...step,nodeOffsets:undefined}));
+      if (!commitCanvas(workflow,{...workflow,stages},null)) return;
+      draw('[data-wf-action="auto-layout"]');
+    }
+    zoomBy(0,true,false);
+    integration.notify('已自动整理对齐');
   }
 
   function updateStep(workflowId, stepId, transform) {
@@ -635,8 +665,9 @@
 
   const icons = {
     back:'<path d="m15 18-6-6 6-6"/>',
+    undo:'<path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/>',
+    layout:'<path d="M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4M8 16v4"/>',
     chevron:'<path d="m6 9 6 6 6-6"/>',
-    template:'<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
     share:'<path d="M12 15V4m-4 4 4-4 4 4M5 14v6h14v-6"/>',
     copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
     focus:'<path d="M9 4H4v5m11-5h5v5m0 6v5h-5m-6 0H4v-5"/><circle cx="12" cy="12" r="2"/>',
@@ -664,14 +695,17 @@
       '<button type="button" class="wf-back" data-view="explore" aria-label="返回发现 Skill" title="返回发现 Skill">'+icon('back')+'</button>'+
       '<div class="wf-menu-anchor wf-current-anchor"><button type="button" data-wf-action="menu" data-target="personal" aria-expanded="false" aria-controls="wf-personal-menu" class="wf-current">'+
       '<span>'+esc(workflow.name)+'</span>'+icon('chevron')+'</button>'+
+      (workflow.isPreset ? '<small class="wf-scope-badge">官方模板</small>' : '')+
       '<section class="wf-popover" id="wf-personal-menu" data-wf-menu="personal" aria-label="切换工作流" hidden><h2>我创建的工作流</h2>'+
       (workflows().length ? '<div class="wf-choices">'+list(workflows())+'</div>' : '<p>你还没有创建工作流。</p>')+
-      '<div class="wf-menu-actions">'+(workflow.isPreset ? action('复制一份自己改','clone',{kind:'secondary'}) :
-        action('重命名','edit',{kind:'secondary'})+action('删除工作流','delete',{kind:'danger'}))+'</div></section></div>'+
+      '<div class="wf-menu-actions">'+(!workflow.isPreset ? action('重命名','edit',{kind:'secondary'}) : '')+
+      action('复制一份','clone',{kind:'secondary'})+
+      (!workflow.isPreset ? action('删除','delete',{kind:'danger'}) : '')+'</div>'+
+      '<h2 class="wf-template-heading">官方预设模板</h2><div class="wf-choices">'+list(presets)+'</div></section></div>'+
       '<button type="button" class="wf-tool-button wf-create" data-wf-action="create" aria-label="新建工作流"><span aria-hidden="true">＋</span><span class="wf-new-text">新建</span></button></div>'+
       '<div class="wf-top-end">'+
-      '<div class="wf-menu-anchor">'+toolButton('menu','template','官方模板','', 'data-target="templates" aria-expanded="false" aria-controls="wf-templates-menu"')+
-      '<section class="wf-popover" id="wf-templates-menu" data-wf-menu="templates" aria-label="官方模板" hidden><h2>官方模板</h2><div class="wf-choices">'+list(presets)+'</div></section></div>'+
+      toolButton('undo','undo','撤销','', 'title="撤销（⌘ / Ctrl + Z）" aria-keyshortcuts="Meta+Z Control+Z"'+
+        (historyByWorkflow.get(workflow.id)?.length ? '' : ' disabled'))+
       '<div class="wf-menu-anchor">'+toolButton('menu','share','导出 / 分享','', 'data-target="export" aria-expanded="false" aria-controls="wf-export-menu"')+
       '<section class="wf-popover" id="wf-export-menu" data-wf-menu="export" aria-label="导出或分享" hidden>'+
       action('导出组合 SKILL.md','markdown',{kind:'secondary'})+action('预览并分享','share',{kind:'secondary'})+
@@ -694,7 +728,7 @@
       ' aria-label="'+esc(label)+'" title="'+esc(label)+'"></button>';
   }
 
-  function renderStage(workflow, stage, index, byId) {
+  function renderStage(stage, index, byId, starters) {
     const number = String(index + 1).padStart(2,'0');
     const stepAttrs = ' data-step="'+esc(stage.id)+'"';
     const cards = stage.skillIds.map(id=>{
@@ -721,6 +755,8 @@
       (cards || '<div class="wf-placeholder"><i class="wf-port" data-port="in" aria-hidden="true"></i>'+
         '<i class="wf-port" data-port="out" aria-hidden="true"></i>'+
         action('＋ 选择一张 Skill 卡',stage.id ? 'pick-skill' : 'add-step',{extra:stepAttrs})+'</div>')+
+      (starters ? '<div class="wf-starters" aria-label="从模板起步">'+presets.filter(template=>template.starter).map(template=>
+        action(template.starter,'starter',{extra:'data-target="'+esc(template.id)+'"'})).join('')+'</div>' : '')+
       (count > 0 && count < 3 ? action('＋ 并行加一张','pick-skill',{extra:stepAttrs+' data-wf-branch-add'}) : '')+
       '</section>';
   }
@@ -738,37 +774,59 @@
       .sort((a,b)=>b.score-a.score)[0]?.skill;
   }
 
-  function progressText(workflow, output) {
-    const names = workflow.stages.filter(step=>step.skillIds.length).map(step=>step.title);
-    if (!names.length) return '选好第一张 Skill 后，这里会列出你要准备的材料。';
-    const sequence = names.length > 3 ? [names[0], '…', names.at(-1)] : names;
-    return '按「'+sequence.join(' → ')+'」推进。' + (output.length ? (workflow.links ? '终点预计交付' : '最后一步预计交付')+output.join('、')+'。' : '');
+  function progressText(workflow, output, byId) {
+    const steps = workflow.stages;
+    if (!steps.some(step=>step.skillIds.length)) return '选好第一张卡后，这里会预览需要准备的材料和交付成品。';
+    const names = steps.map((step,index)=>{
+      if (step.skillIds.length>1) {
+        const branches = step.skillIds.map(id=>nodeTitle(step,id,byId.get(id)));
+        return step.title+'（'+branches.join(' + ')+' 并行）';
+      }
+      return steps.length<=6 || index<2 || index>=steps.length-2 ? step.title : null;
+    });
+    const sequence = names.flatMap((name,index)=>name ? [name] : names[index-1] ? ['…'] : []);
+    return '按「'+sequence.join(' → ')+'」推进。' + (output.length ?
+      (workflow.links ? '终点预计交付' : '最后一步预计交付')+output.join('、')+'。' : '');
   }
 
   function issueAction(issue, review) {
     if (issue.type === 'review') {
       return review ? action('＋ 一键补入','review-add',{extra:'data-target="'+esc(review.id)+'" title="'+esc(skillTitle(review))+'"'}) :
-        '<p>暂时没找到能直接接手的审校 Skill。</p>';
+        action('去选一张审校卡','pick-review');
     }
-    if (!issue.fix) return '';
+    if (issue.type==='unlinked' || issue.type==='no-finish') return action('一键自动连线','audit-connect');
+    if (issue.type==='short') return action('添加下一步','add-step');
+    const {stepIndex,skillId} = issue.location || issue.fix || {};
+    const extra = 'data-step-index="'+stepIndex+'" data-target="'+esc(skillId || '')+'"';
+    if (issue.type==='empty') return action('选择 Skill','audit-pick',{extra});
+    if (issue.type==='missing') return action('替换 Skill','audit-pick',{extra});
+    if (issue.type==='bridge') return action('检查衔接','audit-focus',{extra});
+    if (issue.type==='overlap') return action('查看重叠卡','audit-focus',{extra});
+    if (issue.type==='estimated') return action('查看资料','inspect',{extra});
     const label = issue.type === 'duplicate' ? '去重' : '拆为串联';
-    return action(label,'audit-'+issue.type,{extra:'data-target="'+esc(issue.fix.skillId)+'" data-step-index="'+issue.fix.stepIndex+'"'});
+    return action(label,'audit-'+issue.type,{extra});
   }
 
-  function renderTerminal(workflow, byId) {
-    const result = analyze(workflow,byId);
-    const review = result.reviewNeeded && reviewCandidate(workflow,byId,result.outputTags);
-    return '<aside class="wf-terminal" data-wf-column aria-label="流程终点"><section class="wf-panel" data-wf-audit tabindex="-1">'+
-      portButton('in','汇总成品',true)+'<h3>'+icon('check')+'配置审核</h3>'+
-      '<span class="wf-status" data-status="'+result.status+'"><span aria-hidden="true">'+({ok:'✓',warn:'!',error:'×'})[result.status]+'</span>'+auditStatus[result.status]+'</span>'+
-      (result.issues.length ? '<ul class="wf-issues" aria-label="审核建议" tabindex="0">'+result.issues.map(issue=>
-        '<li data-level="'+issue.level+'" data-issue="'+issue.type+'">'+esc(issue.message)+issueAction(issue,review)+'</li>').join('')+'</ul>' :
-        '<p>各步材料能接上，目前未发现重复或顺序问题。</p>')+
-      '</section><span class="wf-terminal-link" aria-hidden="true"></span><section class="wf-panel wf-outcome" data-wf-outcome><h3>'+icon('spark')+'最终效果预期</h3>'+
-      '<dl><div><dt>准备</dt><dd>'+esc(result.input.join('、') || '待选第一步')+'</dd></div>'+
-      '<div><dt>成品</dt><dd>'+esc(result.output.join('、') || (workflow.links ? '待连接交付项' : '待选最后一步'))+'</dd></div></dl>'+
-      (result.outputTags.length ? '<div class="wf-outcome-tags">'+result.outputTags.map(tag=>'<span>'+esc(integration.tagLabel(tag))+'</span>').join('')+'</div>' : '')+
-      '<p>'+esc(progressText(workflow,result.output))+'</p></section></aside>';
+  function renderTerminal(workflow, byId, active) {
+    const result = active && analyze(workflow,byId);
+    const review = result?.reviewNeeded && reviewCandidate(workflow,byId,result.outputTags);
+    return '<aside class="wf-terminal'+(active ? '' : ' wf-terminal-inactive')+'" data-wf-column aria-label="流程终点">'+
+      '<section class="wf-panel" data-wf-audit tabindex="-1">'+
+      (active ? portButton('in','汇总成品',true) : '<i class="wf-port" data-port="in" aria-hidden="true"></i>')+
+      '<h3>'+icon('check')+'配置审核</h3>'+
+      (active ? '<span class="wf-status" data-status="'+result.status+'"><span aria-hidden="true">'+
+        ({ok:'✓',warn:'!',error:'×'})[result.status]+'</span>'+auditStatus[result.status]+'</span>'+
+        (result.issues.length ? '<ul class="wf-issues" aria-label="审核建议" tabindex="0">'+result.issues.map(issue=>
+          '<li data-level="'+issue.level+'" data-issue="'+issue.type+'">'+esc(issue.message)+issueAction(issue,review)+'</li>').join('')+'</ul>' :
+          '<p>各步材料能接上，目前未发现重复或顺序问题。</p>') :
+        '<p>选好第一张卡后自动开始体检。</p>')+
+      '</section><span class="wf-terminal-link" aria-hidden="true"></span><section class="wf-panel wf-outcome" data-wf-outcome><h3>'+
+      icon('spark')+'最终效果预期</h3>'+
+      (active ?
+        '<dl><div><dt>准备</dt><dd>'+esc(result.input.join('、') || '待选第一步')+'</dd></div>'+
+        '<div><dt>成品</dt><dd>'+esc(result.output.join('、') || (workflow.links ? '待连接交付项' : '待选最后一步'))+'</dd></div></dl>'+
+        (result.outputTags.length ? '<div class="wf-outcome-tags">'+result.outputTags.map(tag=>'<span>'+esc(integration.tagLabel(tag))+'</span>').join('')+'</div>' : '')+
+        '<p>'+esc(progressText(workflow,result.output,byId))+'</p>' : '<p>选卡后预览流程成品。</p>')+'</section></aside>';
   }
 
   function viewMarkup() {
@@ -778,19 +836,24 @@
     const hasNodes = stages.some(stage=>stage.skillIds.length);
     return '<section class="wf-workspace" aria-label="工作流工坊">'+toolbar(workflow)+
       '<div class="wf-canvas-shell"><div class="wf-canvas" tabindex="0" role="region" aria-label="工作流节点画布，可横向滚动"><div class="wf-world">'+
-      '<div class="wf-graph"><svg class="wf-wires" aria-hidden="true"></svg><div class="wf-wire-controls"></div>'+
-      stages.map((step,index)=>renderStage(workflow,step,index,byId)).join('')+
-      (hasNodes ? renderTerminal(workflow,byId) : '')+'</div></div></div>'+
+      '<div class="wf-graph'+(hasNodes ? '' : ' wf-graph-inactive')+'"><svg class="wf-wires" aria-hidden="true"></svg><div class="wf-wire-controls"></div>'+
+      stages.map((step,index)=>renderStage(step,index,byId,!hasNodes && index===0)).join('')+
+      renderTerminal(workflow,byId,hasNodes)+'</div></div></div>'+
       '<div class="wf-zoom" aria-label="画布缩放">'+
       '<button type="button" data-wf-action="zoom-out" title="缩小" aria-label="缩小">−</button><output>100%</output>'+
       '<button type="button" data-wf-action="zoom-in" title="放大" aria-label="放大">＋</button>'+
-      '<button type="button" class="wf-center" data-wf-action="center" title="居中定位" aria-label="居中定位">'+icon('focus')+'<span>居中定位</span></button></div>'+
+      '<button type="button" class="wf-center" data-wf-action="center" title="居中定位" aria-label="居中定位">'+icon('focus')+'<span>居中定位</span></button>'+
+      '<button type="button" class="wf-center" data-wf-action="auto-layout" title="一键整理" aria-label="一键整理">'+icon('layout')+'<span>一键整理</span></button></div>'+
       (hasNodes ? '<div class="wf-gesture-hint">拖标题摆放 · 拖圆点连线</div>' : '')+
       '<div class="wf-link-tip" role="status" hidden>拖到另一张卡片的端口，或拖到空白处添加下一步。按 Esc 取消。</div>'+
       '<aside id="wf-node-panel" class="wf-drawer" aria-label="节点属性" aria-hidden="true" inert></aside></div>'+
       '<dialog class="wf-picker wf-canvas-picker" aria-labelledby="wf-picker-title"><div class="wf-picker-inner">'+
       '<header class="wf-picker-head"><h2 id="wf-picker-title"></h2>'+action('关闭','close-picker')+'</header>'+
       '<label class="wf-picker-search"><span class="wf-sr-only">搜索可添加的项目</span><input type="search" data-wf-picker-search></label>'+
+      '<div data-wf-picker-filters class="wf-picker-filters" aria-label="Skill 范围">'+
+      '<button type="button" data-wf-action="picker-scope" data-target="all" aria-pressed="true">全部 Skill</button>'+
+      '<button type="button" data-wf-action="picker-scope" data-target="personal" aria-pressed="false"></button>'+
+      '<button type="button" data-wf-action="picker-review" aria-pressed="false" hidden>仅审校</button></div>'+
       '<label class="wf-field wf-picker-purpose"><span>按场景筛选</span><select data-wf-picker-purpose></select></label>'+
       '<ul class="wf-picker-results" data-wf-picker-results></ul></div></dialog></section>';
   }
@@ -854,6 +917,14 @@
       host.addEventListener('submit', onSubmit);
       host.addEventListener('change', event => {
         if (event.target.hasAttribute('data-wf-picker-purpose')) pickerResults(host.querySelector('[data-wf-picker-search]').value);
+      });
+      document.addEventListener('keydown',event=>{
+        if (event.defaultPrevented || !host.firstElementChild?.classList.contains('wf-workspace') ||
+            document.querySelector('dialog[open]') || event.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])') ||
+            !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'z') return;
+        if (!historyByWorkflow.get(current().id)?.length) return;
+        event.preventDefault();
+        undoWorkflow(current());
       });
       host.addEventListener('input', event => {
         if (event.target.hasAttribute('data-wf-picker-search')) pickerResults(event.target.value);
@@ -979,6 +1050,7 @@
     }
     drawLinkPreview();
     const controls = graph.querySelector('.wf-wire-controls');
+    if (graph.classList.contains('wf-graph-inactive')) return;
     if (controls.childElementCount !== gaps.length) {
       controls.innerHTML = gaps.map(gap=>action('＋',gap.terminal ? 'add-step' : 'insert-stage',{
         extra:'data-step="'+esc(gap.step)+'" aria-label="'+(gap.terminal ? '添加下一步' : '在此插入一步')+
@@ -1196,7 +1268,7 @@
     });
   }
 
-  function zoomBy(delta, center = false) {
+  function zoomBy(delta, center = false, centerSelection = true) {
     const view = canvas();
     const graph = view.querySelector('.wf-graph');
     const old = state.zoom;
@@ -1205,14 +1277,15 @@
     state.zoom = center ? initialScale(view,graph) : Math.min(1.4,Math.max(.45,Math.round((old+delta)*100)/100));
     setGeometry(view,graph);
     if (center) {
-      const selected = state.node && nodeButton(state.node);
+      const scrollBehavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+      const selected = centerSelection && state.node && nodeButton(state.node);
       if (selected && graph.offsetWidth*state.zoom > view.clientWidth) {
         const box = selected.getBoundingClientRect();
         const viewport = view.getBoundingClientRect();
         view.scrollTo({left:view.scrollLeft+box.left-viewport.left+box.width/2-view.clientWidth/2,
-          top:view.scrollTop+box.top-viewport.top+box.height/2-view.clientHeight/2,behavior:'smooth'});
+          top:view.scrollTop+box.top-viewport.top+box.height/2-view.clientHeight/2,behavior:scrollBehavior});
       } else {
-        view.scrollTo({left:(view.scrollWidth-view.clientWidth)/2,top:(view.scrollHeight-view.clientHeight)/2,behavior:'smooth'});
+        view.scrollTo({left:(view.scrollWidth-view.clientWidth)/2,top:(view.scrollHeight-view.clientHeight)/2,behavior:scrollBehavior});
       }
       return;
     }
@@ -1399,42 +1472,60 @@
     const preceding = kind === 'append' ? stages.at(-1) : stages[kind === 'insert' ? index : index - 1];
     const links = current().links;
     const predecessors = picker.linkFrom ? [picker.linkFrom.skillId] :
+      links && kind === 'append' ? links.filter(link=>!link.to).map(link=>link.from.skillId) :
       links && kind === 'replace' ? links.filter(link=>link.to?.stageId===stepId && link.to.skillId===replaceId).map(link=>link.from.skillId) :
       preceding?.skillIds || [];
     const outputs = predecessors.flatMap(id=>profiles.get(id)?.outputTags || []);
     const filter = state.host.querySelector('[data-wf-picker-purpose]').value;
     const source = resources
       ? resourceList().filter(row=>!already.has(allowedUrl(row.url)) && searcher([row.name,row.purpose,...(row.keywords || [])].join(' ')).includes(key))
-          .map(row=>({row,title:row.name,hints:[row.purpose],target:allowedUrl(row.url)}))
+          .map(row=>({row,title:row.name,hint:row.purpose,target:allowedUrl(row.url)}))
       : skills.filter(row=>row.id !== replaceId && !already.has(row.id) && (!filter || row.categoryV2 === filter))
           .map(row=>{
             const profile = profiles.get(row.id);
             const name = searcher(row.name);
             const title = searcher(profile.title);
-            const matches = !key || [name,title,searcher(skillPurpose(row)),searcher(profile.input),searcher(profile.output)].some(value=>value.includes(key));
-            const personal = integration.isPersonal(row);
+            const fields = [name,title,searcher(skillPurpose(row)),searcher(profile.input),searcher(profile.output)];
+            const personal = picker.personalIds.has(row.id);
             const compatible = outputs.length > 0 && profile.inputTags.some(tag=>outputs.includes(tag));
-            const score = Number(name === key || title === key)*16 + Number(personal)*4 + Number(compatible)*3 + Number(!profile.estimated);
-            return {row,title:profile.title,hints:[row.name,personal && '我的库',compatible && '能接上一步'],target:row.id,score,matches};
-          }).filter(item=>item.matches).sort((a,b)=>b.score-a.score);
+            const score = Number(name===key || title===key)*8 + Number(compatible)*4 + Number(!profile.estimated);
+            return {row,title:profile.title,hint:row.name,personal,compatible,target:row.id,
+              review:profile.role==='review',score,matches:!key || fields.some(value=>value.includes(key))};
+          })
+          .filter(item=>item.matches && (picker.scope==='all' || item.personal) && (!picker.reviewOnly || item.review))
+          .sort((a,b)=>Number(b.personal)-Number(a.personal) || b.score-a.score);
     const results = state.host.querySelector('[data-wf-picker-results]');
-    results.innerHTML = source.slice(0,24).map(({row,title,hints,target})=>
+    results.innerHTML = source.slice(0,24).map(({row,title,hint,personal,compatible,target})=>
       '<li><button type="button" class="wf-picker-row" data-wf-action="attach" data-target="' + esc(target) + '">' +
-      '<span><strong>' + esc(title) + '</strong><small>' + esc(hints.filter(hint=>hint && hint !== title).join(' · ')) + '</small></span>' +
+      '<span><strong>' + esc(title) + '</strong>' + (hint && hint!==title ? '<small>'+esc(hint)+'</small>' : '') +
+      (personal || compatible ? '<span class="wf-picker-badges">'+
+        (personal ? '<span class="wf-picker-owned">★ 我的 Skill 库</span>' : '')+
+        (compatible ? '<span class="wf-picker-compatible">衔接匹配</span>' : '')+'</span>' : '')+'</span>' +
       (resources ? '' : integration.stars?.(row) || '') + '</button></li>'
-    ).join('') || '<li class="wf-empty">没有匹配项</li>';
+    ).join('') || '<li class="wf-empty">'+(picker.scope==='personal' ? '我的 Skill 库里没有符合当前筛选的条目。' :
+      picker.reviewOnly ? '没有匹配的审校 Skill，可取消「仅审校」查看更多。' : '没有匹配项')+'</li>';
   }
 
-  function openPicker(kind, stepId, button, replaceId = '', linkFrom = null) {
+  function openPicker(kind, stepId, button, replaceId = '', linkFrom = null, reviewOnly = false) {
     if (document.querySelector('dialog[open]')) return;
     cancelLink();
     const dialog = state.host.querySelector('.wf-canvas-picker');
     const resources = kind === 'resource';
     const skills = resources ? [] : skillList();
     const profiles = new Map(skills.map(skill=>[skill.id,describeSkill(skill)]));
-    state.picker = {kind,stepId,trigger:button,replaceId,skills,profiles,linkFrom};
-    dialog.querySelector('h2').textContent = {resource:'添加参考网站',skill:'给这一步添加 Skill',append:'添加串联步骤',
-      insert:'插入串联步骤',replace:'替换 Skill'}[kind];
+    const personalIds = new Set(skills.filter(integration.isPersonal).map(skill=>skill.id));
+    state.picker = {kind,stepId,trigger:button,replaceId,skills,profiles,linkFrom,personalIds,scope:'all',reviewOnly};
+    dialog.querySelector('h2').textContent = reviewOnly ? '选择审校 Skill' :
+      {resource:'添加参考网站',skill:'给这一步添加 Skill',append:'添加串联步骤',insert:'插入串联步骤',replace:'替换 Skill'}[kind];
+    const filters = dialog.querySelector('[data-wf-picker-filters]');
+    filters.hidden = resources;
+    const personal = filters.querySelector('[data-target="personal"]');
+    personal.textContent = '我的 Skill 库（'+personalIds.size+'）';
+    personal.setAttribute('aria-pressed','false');
+    filters.querySelector('[data-target="all"]').setAttribute('aria-pressed','true');
+    const review = filters.querySelector('[data-wf-action="picker-review"]');
+    review.hidden = !reviewOnly;
+    review.setAttribute('aria-pressed',String(reviewOnly));
     const select = dialog.querySelector('select');
     select.closest('label').hidden = resources;
     const categories = [...new Set(skills.map(skill=>skill.categoryV2).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
@@ -1451,6 +1542,40 @@
     }, {once:true});
     dialog.showModal();
     input.focus();
+  }
+
+  function repairConnections(workflow) {
+    const stages = workflow.stages.filter(step=>step.skillIds.length);
+    const links = [...(workflow.links || automaticLinks(stages))];
+    const connected = new Set(links.flatMap(link=>[endpointKey(link.from),endpointKey(link.to)]));
+    const final = links.some(link=>link.to===null);
+    stages.forEach((step,index)=>{
+      for (const node of stageEndpoints(step)) {
+        if (connected.has(endpointKey(node))) continue;
+        if (index>0) links.push(...stageEndpoints(stages[index-1]).map(from=>({from,to:node})));
+        if (index<stages.length-1) links.push(...stageEndpoints(stages[index+1]).map(to=>({from:node,to})));
+        else if (final) links.push({from:node,to:null});
+      }
+    });
+    if (!final && stages.length) links.push(...stageEndpoints(stages.at(-1)).map(from=>({from,to:null})));
+    const repaired = cleanLinks(links,workflow.stages);
+    if (repaired.length===(workflow.links || []).length) return;
+    if (!commitCanvas(workflow,{...workflow,links:repaired},null)) return;
+    draw('[data-wf-audit]');
+    integration.notify((workflow.isPreset ? '已复制到我的工作流，' : '')+'已补齐缺失连线');
+  }
+
+  function startFromTemplate(workflow, id) {
+    const template = presets.find(row=>row.id===id);
+    if (!template || workflow.isPreset || workflow.stages.some(step=>step.skillIds.length)) return;
+    const empty = !workflow.stages.some(step=>step.note || step.resourceUrls.length || step.title!=='新步骤');
+    const draft = cloneWorkflow(template,availableName(template.name+'（副本）'));
+    if (!empty) {
+      if (!save([...workflows(),draft],true)) return;
+      open(draft.id);
+    } else if (!commitCanvas(workflow,{...draft,id:workflow.id},null)) return;
+    draw('.wf-current');
+    integration.notify('已从「'+template.name+'」起步');
   }
 
   function applyAuditFix(workflow, command, target, stepIndex) {
@@ -1494,6 +1619,9 @@
     if (workflow.isPreset) {
       const draft = cloneWorkflow(revised,availableName(workflow.name+'（副本）'));
       if (!save([...workflows(),draft],true)) return false;
+      const ids = new Map(revised.stages.map((step,index)=>[step.id,draft.stages[index].id]));
+      const original = cloneWorkflow(workflow,draft.name,ids);
+      rememberWorkflow({...original,id:draft.id});
       const index = revised.stages.findIndex(stage=>stage.id === selection?.stepId);
       if (canvas()) canvas().dataset.workflow = draft.id;
       open(draft.id);
@@ -1630,6 +1758,36 @@
     }
     if (state.menu && !event.target.closest('.wf-popover')) setMenu('');
     if (command === 'choose' && open(target)) { draw('.wf-current'); return; }
+    if (command === 'undo') { undoWorkflow(workflow); return; }
+    if (command === 'auto-layout') { organizeCanvas(workflow); return; }
+    if (command === 'audit-connect') { repairConnections(workflow); return; }
+    if (command === 'starter') { startFromTemplate(workflow,target); return; }
+    if (command === 'pick-review') { openPicker('append','',button,'',null,true); return; }
+    if (command === 'picker-scope' && state.picker) {
+      state.picker.scope = target;
+      for (const item of state.host.querySelectorAll('[data-wf-action="picker-scope"]')) {
+        item.setAttribute('aria-pressed',String(item.dataset.target===target));
+      }
+      pickerResults(state.host.querySelector('[data-wf-picker-search]').value);
+      return;
+    }
+    if (command === 'picker-review' && state.picker) {
+      state.picker.reviewOnly = !state.picker.reviewOnly;
+      button.setAttribute('aria-pressed',String(state.picker.reviewOnly));
+      pickerResults(state.host.querySelector('[data-wf-picker-search]').value);
+      return;
+    }
+    if (command === 'audit-pick' || command === 'audit-focus') {
+      const stage = workflow.stages[Number(button.dataset.stepIndex)];
+      if (!stage) return;
+      if (command === 'audit-pick') openPicker(target ? 'replace' : 'skill',stage.id,button,target);
+      else {
+        const node = {stepId:stage.id,skillId:target};
+        nodeButton(node)?.scrollIntoView({block:'nearest',inline:'center'});
+        showNode(node,true);
+      }
+      return;
+    }
     if (command === 'reset-node-position' && state.node) {
       saveNodeOffset(state.node.stepId,state.node.skillId,{x:0,y:0});
       return;
@@ -1641,7 +1799,7 @@
       zoomBy(command === 'zoom-out' ? -.1 : .1,command === 'center');
       return;
     }
-    if (command === 'create' || (command === 'clone' && workflow.isPreset)) {
+    if (command === 'create' || command === 'clone') {
       const draft = command === 'clone' ? cloneWorkflow(workflow,availableName(workflow.name+'（副本）')) :
         {id:makeId('wf_custom'),name:availableName('未命名工作流',true),description:'',isPreset:false,stages:[makeStep()]};
       if (save([...workflows(),draft],true)) { open(draft.id); draw('.wf-current'); }
@@ -1651,6 +1809,7 @@
     if (command === 'delete' && !workflow.isPreset) {
       if (globalThis.confirm('删除这个工作流？其中的 Skill 仍可在个人库或目录里使用。') &&
           save(workflows().filter(row=>row.id !== workflow.id),true)) {
+        historyByWorkflow.delete(workflow.id);
         open(workflows()[0]?.id || presets[0].id);
         draw('.wf-current');
       }

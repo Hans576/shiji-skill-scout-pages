@@ -1,3 +1,4 @@
+import { readCatalog } from '../scripts/read-catalog.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
@@ -45,8 +46,7 @@ test('canvas node titles are optional and belong only to their stage Skills', ()
 });
 
 test('all four presets use catalog Skill IDs and at least three include parallel work', () => {
-  const html = readFileSync(new URL('index.html',site), 'utf8');
-  const catalog = JSON.parse(html.match(/<script id="catalog-data"[^>]*>([\s\S]*?)<\/script>/)[1]);
+  const catalog = readCatalog(new URL('catalog-data.js',site));
   const ids = new Set(catalog.skills.map(skill=>skill.id));
   assert.equal(presets.length,4);
   assert(presets.filter(preset=>preset.stages.some(stage=>stage.skillIds.length > 1)).length >= 3);

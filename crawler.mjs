@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { readCatalog } from './scripts/read-catalog.mjs';
 import {acceptanceFor, automaticSlotFor, fallbackAction, nextDueAt, observePublication, recordAttempt, scheduledAttempt} from './collector-ops.mjs';
 
 const HOUR = 3_600_000;
@@ -176,15 +177,6 @@ function catalogIdentity(item) {
   }
   if (repo && file && SKILL_PATH.test(file)) return [repo,file];
   return null;
-}
-
-async function readCatalog(filename) {
-  const raw = await fs.readFile(filename, 'utf8');
-  const text = filename.endsWith('.html') ? /<script[^>]*\bid=["']catalog-data["'][^>]*>([\s\S]*?)<\/script>/i.exec(raw)?.[1] : raw;
-  if (!text) throw new Error('Catalog JSON not found');
-  const data = JSON.parse(text);
-  if (!Array.isArray(data.skills)) throw new Error('Catalog has no skills');
-  return data;
 }
 
 function readJson(filename, missing) {

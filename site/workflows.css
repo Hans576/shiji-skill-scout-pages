@@ -504,3 +504,43 @@ body[data-workshop] { overflow: hidden; }
   pointer-events: none;
   font-size: 11px;
 }
+
+.wf-current-anchor { display: flex; align-items: center; gap: 7px; }
+.wf-scope-badge { flex: 0 0 auto; color: #c0b8e2; font-size: 10px; white-space: nowrap; }
+.wf-current-anchor .wf-popover { max-height: min(72dvh, 590px); overflow: auto; }
+.wf-current-anchor .wf-choices { max-height: none; overflow: visible; }
+.wf-current-anchor .wf-template-heading { border-top: 1px solid var(--wf-muted-border); padding-top: 11px; margin-top: 10px; }
+.wf-topbar .wf-tool-button:disabled { opacity: .42; cursor: default; }
+.wf-graph-inactive .wf-wires path { stroke: #635b90; stroke-dasharray: 5 5; opacity: .58; }
+.wf-terminal-inactive { opacity: .55; }
+.wf-terminal-inactive .wf-terminal-link { background: repeating-linear-gradient(#9a84f0 0 3px,transparent 3px 6px); }
+.wf-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+.wf-starters .btn { padding-inline: 5px; font-size: 10px; white-space: normal; }
+.wf-picker-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.wf-picker-filters button {
+  padding: 5px 9px;
+  border: 1px solid var(--wf-border);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--wf-muted);
+  cursor: pointer;
+  font: 600 11px/1.3 var(--sans);
+}
+.wf-picker-filters button[aria-pressed="true"] { background: #312950; color: #e4d9ff; border-color: #65578f; }
+.wf-picker-row { min-width: 0; }
+.wf-picker-row:hover { background: var(--wf-surface); border-color: var(--wf-border); }
+.wf-picker-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; font-size: 10px; }
+.wf-picker-badges > span { padding: 1px 5px; border-radius: 5px; }
+.wf-picker-owned { color: #f2d99f; background: #40342a; }
+.wf-picker-compatible { color: #a7e9c7; background: #1b3a35; }
+@media (max-width: 767px) {
+  .wf-current-anchor { gap: 3px; }
+  .wf-scope-badge { font-size: 9px; }
+  .wf-current > span { max-width: 27vw; }
+  .wf-graph-inactive { --wf-node-width: min(168px, 40vw); --wf-gap: 18px; padding-inline: 12px; }
+  .wf-graph-inactive .wf-terminal { width: min(180px, 43vw); }
+  .wf-graph-inactive .wf-panel { padding: 7px; }
+}
+@media (max-width: 360px) {
+  .wf-scope-badge { display: none; }
+}

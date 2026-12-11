@@ -14,6 +14,7 @@
     const cards = steps.flatMap(step=>step.cards);
     const issues = [];
     const push = (type, level, message, fix) => issues.push({type,level,message,...(fix && {fix})});
+    const locate = (type,level,message,location)=>issues.push({type,level,message,location});
     const tags = values => values.map(label).join('、') || '类型待确认';
     const seen = new Map(), alike = new Map();
     const key = (stageId,skillId)=>JSON.stringify([stageId,skillId]);
@@ -32,14 +33,15 @@
 
     steps.forEach((step,index)=>{
       const position = '第 '+(index+1)+' 步';
-      if (!step.cards.length) push('empty','warn',position+'还没有选 Skill。');
+      if (!step.cards.length) locate('empty','warn',position+'还没有选 Skill。',{stepIndex:index});
       for (const card of step.cards) {
-        if (card.missing) { push('missing','error',position+'找不到「'+card.title+'」，请替换。'); continue; }
+        const cardLocation = {stepIndex:index,skillId:card.id};
+        if (card.missing) { locate('missing','error',position+'找不到「'+card.title+'」，请替换。',cardLocation); continue; }
         if (seen.has(card.id)) push('duplicate','warn',position+'的「'+card.title+'」已在第 '+seen.get(card.id)+' 步使用，看看是否要保留两次。',
-          {stepIndex:index,skillId:card.id});
+          cardLocation);
         else seen.set(card.id,index+1);
         if (card.group && alike.has(card.group) && alike.get(card.group).id !== card.id) {
-          push('overlap','warn','「'+alike.get(card.group).title+'」和「'+card.title+'」功能重叠，建议二选一。');
+          locate('overlap','warn','「'+alike.get(card.group).title+'」和「'+card.title+'」功能重叠，建议二选一。',cardLocation);
         } else if (card.group) alike.set(card.group,card);
 
         const previous = steps[index-1];
@@ -53,8 +55,8 @@
         if (priorOutputs.length && !accepts(priorOutputs,card.inputTags)) {
           const fuzzy = card.estimated || sources.some(other=>other.card.estimated || other.card.missing);
           const priorSteps = unique(sources.map(other=>'第 '+(other.index+1)+' 步')).join('、');
-          push('bridge',fuzzy?'warn':'error',priorSteps+' → '+position+'：上游给出'+tags(priorOutputs)+
-            '，「'+card.title+'」需要'+tags(card.inputTags)+'。'+(fuzzy?'建议对照原文再确认。':'可补一步转换，或另行提供材料。'));
+          locate('bridge',fuzzy?'warn':'error',priorSteps+' → '+position+'：上游给出'+tags(priorOutputs)+
+            '，「'+card.title+'」需要'+tags(card.inputTags)+'。'+(fuzzy?'建议对照原文再确认。':'可补一步转换，或另行提供材料。'),cardLocation);
         }
       }
       step.cards.forEach((left,i)=>step.cards.slice(i+1).forEach(right=>{
@@ -80,7 +82,9 @@
     if (known.length === 1) push('short','warn','再加 1 步即可把任务接成一条流程。');
     const reviewNeeded = known.length > 0 && known.some(card=>['generate','design','code'].includes(card.role)) && !known.some(card=>card.role==='review');
     if (reviewNeeded) push('review','warn','可以在末尾补一张审校卡，跑完后再核对成品。');
-    if (known.some(card=>card.estimated)) push('estimated','warn','有些输入或产出是从简介推断的，运行前请看原文确认。');
+    for (const {card,index} of positions.values()) {
+      if (card.estimated) locate('estimated','warn','「'+card.title+'」的输入或产出是从简介推断的，运行前请看原文确认。',{stepIndex:index,skillId:card.id});
+    }
     if (links && cards.length && !finals.size) push('no-finish','warn','还没有选定交付项，请把产出连到「配置审核」。');
     const first = links ? [...positions].filter(([id])=>!incoming.has(id)).map(([,row])=>row.card) : steps[0]?.cards || [];
     const last = links ? [...finals].map(id=>positions.get(id)?.card).filter(Boolean) : steps.at(-1)?.cards || [];

@@ -1,267 +1,304 @@
 (() => {
   const art = document.getElementById('discovery-backdrop');
-  const canvas = art.querySelector('canvas');
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  const canvas = art?.querySelector('canvas');
+  const context = canvas?.getContext('2d');
+  if (!context) return;
 
-  const stage = art.parentElement;
-  const header = stage.querySelector('.page-header');
-  const search = stage.querySelector('#discovery-search-shell');
-  const navigation = stage.querySelector('#discovery-nav');
-  const titles = [header.querySelector('#view-title'), search.querySelector('.discovery-hero-title')];
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  const finePointer = matchMedia('(any-pointer: fine)');
-  const pointer = {x:0, y:0, active:false};
-  const field = {x:0, y:0, strength:0, speed:0};
-  const baseColors = ['#8580c8','#a39be1','#70aebf'];
-  const litColors = ['#939bfe','#70d3dd','#c1f1e9'];
-  const sample = value => ((value * 181 + 83) % 577) / 577;
-  const trail = [];
-  const trailDuration = .31;
-  let width = 0, height = 0, time = 0, lastFrame = 0, frame = 0, visible = false;
-  let points = [], titleBounds = [];
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const titles = [document.getElementById('view-title'), document.querySelector('.discovery-hero-title')].filter(Boolean);
+  const clamp = (value,min = 0,max = 1) => Math.min(max,Math.max(min,value));
+  const ease = value => value*value*(3-2*value);
+  const damp = (rate,dt) => 1-Math.exp(-rate*dt);
+  const circle = Math.PI*2;
+  const responsiveCount = width => Math.round(clamp(85+(width-360)*.042,85,130));
+  const skies = {
+    dark:{
+      clouds:['#4F46E5','#06B6D4','#7C3AED','#C084FC'],
+      reading:['#7C3AED','#5976CF','#6856CE','#A78BFA'],
+      alpha:[.16,.13,.15,.11], dust:['#A6BCFF','#A0E3EB','#C1A5EE'], spot:'#7CBDFF', spotAlpha:.115,
+      blend:'screen'
+    },
+    light:{
+      clouds:['#818CF8','#38BDF8','#818CF8','#E879F9'],
+      reading:['#9B8FEA','#7DADEB','#AA94EB','#D3A2E8'],
+      alpha:[.105,.08,.095,.07], dust:['#7885C4','#628DA5','#A47CAC'], spot:'#94B5EC', spotAlpha:.065,
+      blend:'multiply'
+    }
+  };
+  const layers = [
+    {ratio:.45, radius:[.7,1.1], alpha:[.18,.30], parallax:.12, wind:.18},
+    {ratio:.40, radius:[1.3,2.1], alpha:[.32,.55], parallax:.32, wind:.72},
+    {ratio:.15, radius:[2.8,4.8], alpha:[.10,.22], parallax:.62, wind:1}
+  ];
+  const hubs = [
+    {x:.20,y:.20,r:455, phase:0.5, pace:.14},
+    {x:.75,y:.31,r:490, phase:2.5, pace:.12},
+    {x:.47,y:.58,r:565, phase:4.2, pace:.09},
+    {x:.92,y:.08,r:340, phase:5.5, pace:.15}
+  ];
+  const range = document.createRange();
+  const pointer = {clientX:null,clientY:null};
+  const light = {x:0,y:0,vx:0,vy:0,strength:0};
+  let width=0,height=0,frame=0,last=0,time=0,scrollT=0,scrollTarget=0;
+  let theme, sky, sprites=[], dust=[], textBoxes=[], viewportBox, inView=false;
 
-  function seedPoints() {
-    const columns = Math.min(76, Math.ceil(width / 27));
-    const rows = Math.min(24, Math.ceil(height / 21));
-    points = Array.from({length:columns * rows}, (_, index) => {
-      const phase = sample(index * 3);
-      return {
-        x: (index % columns + .08 + phase * .84) * width / columns,
-        y: (Math.floor(index / columns) + .08 + sample(index * 13) * .84) * height / rows,
-        phase,
-        lane: Math.floor(sample(index * 7) * baseColors.length)
-      };
+  function rgb(hex) {
+    return [1,3,5].map(index=>parseInt(hex.slice(index,index+2),16));
+  }
+
+  function tint(a,b,factor) {
+    return a.map((value,index)=>Math.round(value+(b[index]-value)*factor));
+  }
+
+  const rgba = (channels,opacity)=>'rgba('+channels.join(',')+','+opacity+')';
+
+  function sprite(channels,layer) {
+    const image = document.createElement('canvas');
+    image.width = image.height = 32;
+    const paint = image.getContext('2d');
+    const gradient = paint.createRadialGradient(16,16,0,16,16,16);
+    gradient.addColorStop(0,rgba(channels,1));
+    gradient.addColorStop(layer===1 ? .32 : .24,rgba(channels,.68));
+    gradient.addColorStop(.65,rgba(channels,layer===1 ? .25 : .17));
+    gradient.addColorStop(1,rgba(channels,0));
+    paint.fillStyle = gradient;
+    paint.fillRect(0,0,32,32);
+    return image;
+  }
+
+  function refreshTheme() {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+    if (theme===next) return;
+    theme = next;
+    const palette = skies[theme];
+    sky = {...palette,clouds:palette.clouds.map(rgb),reading:palette.reading.map(rgb),colors:palette.dust.map(rgb),spot:rgb(palette.spot)};
+    sprites = sky.colors.map(channels=>[null,sprite(channels,1),sprite(channels,2)]);
+  }
+
+  function seedDust() {
+    let seed=1927;
+    const random = () => {
+      seed = (Math.imul(seed,1664525)+1013904223)>>>0;
+      return seed/4294967296;
+    };
+    const between = ([min,max])=>min+(max-min)*random();
+    const count = responsiveCount(width);
+    const far = Math.round(count*layers[0].ratio);
+    const mid = Math.round(count*layers[1].ratio);
+    dust = Array.from({length:count},(_,index)=>{
+      const depth = index<far ? 0 : index<far+mid ? 1 : 2;
+      const layer = layers[depth];
+      return {depth,layer,x:random()*width,y:random()*height,r:between(layer.radius),
+        alpha:between(layer.alpha),phase:random()*circle,pace:between([.18,.48]),
+        color:Math.floor(random()*sky.colors.length),ox:0,oy:0,vx:0,vy:0,glow:0};
     });
   }
 
-  function dot(path, x, y, radius) {
-    path.moveTo(x + radius, y);
-    path.arc(x, y, radius, 0, Math.PI * 2);
-  }
-
-  function highlight(path, x, y, radius) {
-    if (titleBounds.some(bounds => x > bounds.left && x < bounds.right &&
-      y > bounds.top && y < bounds.bottom)) return;
-    dot(path, x, y, radius);
-  }
-
-  function updateTrail() {
-    if (pointer.active) {
-      const last = trail.at(-1);
-      const step = last ? Math.hypot(field.x - last.x, field.y - last.y) : 0;
-      if (step > 105) {
-        const ratio = 92 / step;
-        trail.length = 0;
-        trail.push({x:field.x + (last.x - field.x) * ratio, y:field.y + (last.y - field.y) * ratio,
-          time:time - .09, distance:0});
-        trail.push({x:field.x, y:field.y, time, distance:92});
-      } else if (!last || step > 6) {
-        trail.push({x:field.x, y:field.y, time, distance:(last?.distance ?? 0) + step});
-      }
-    }
-    while (trail.length && (time - trail[0].time >= trailDuration ||
-      trail.at(-1).distance - trail[0].distance > 105 || trail.length > 18)) trail.shift();
-  }
-
-  function drawMeteor() {
-    if (trail.length < 2) return;
-
-    const visibleArea = new Path2D();
-    visibleArea.rect(0, 0, width, height);
-    for (const {left, right, top, bottom} of titleBounds) visibleArea.rect(left, top, right - left, bottom - top);
-    ctx.save();
-    ctx.clip(visibleArea, 'evenodd');
-    ctx.lineCap = 'round';
-
-    const motion = Math.min(1, field.speed / .72);
-    const origin = trail[0].distance;
-    const head = trail.at(-1);
-    const span = Math.max(48, head.distance - origin);
-    const moved = (point, next) => ({x:(point.x + next.x) / 2, y:(point.y + next.y) / 2});
-    let start = trail[0];
-    for (let index = 1; index < trail.length; index++) {
-      const previous = trail[index - 1], point = trail[index];
-      const next = trail[index + 1];
-      const end = next ? moved(point, next) : pointer.active ? field : point;
-      const age = Math.max(0, 1 - (time - point.time) / trailDuration);
-      const taper = (point.distance - origin) / span;
-      const opacity = age ** 1.65 * (.13 + .87 * taper) * (.61 + .39 * motion);
-      const tint = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
-      tint.addColorStop(0, '#8a91fd');
-      tint.addColorStop(1, '#aef7e9');
-      ctx.beginPath();
-      ctx.moveTo(start.x, start.y);
-      ctx.quadraticCurveTo(point.x, point.y, end.x, end.y);
-      ctx.strokeStyle = tint;
-      ctx.globalAlpha = opacity * .18;
-      ctx.lineWidth = 3.2 + taper * 6;
-      ctx.stroke();
-      ctx.globalAlpha = opacity * .88;
-      ctx.lineWidth = .45 + taper * 1.85;
-      ctx.stroke();
-
-      // A few sparks drift away from each bend as the light cools.
-      const angle = Math.atan2(point.y - previous.y, point.x - previous.x) + Math.PI / 2;
-      const flecks = new Path2D();
-      for (const side of [-1, 1]) {
-        const phase = sample(Math.floor(point.distance) + (side + 1) * 31);
-        const spread = side * (2 + phase * (5 + (1 - age) * 19));
-        dot(flecks, point.x + Math.cos(angle) * spread, point.y + Math.sin(angle) * spread, .55 + phase * .65);
-      }
-      ctx.fillStyle = '#a5e9ea';
-      ctx.globalAlpha = opacity * .74;
-      ctx.fill(flecks);
-      start = end;
-    }
-
-    if (pointer.active && motion > .035) {
-      const previous = trail.at(-2);
-      const angle = Math.atan2(field.y - previous.y, field.x - previous.x);
-      ctx.globalAlpha = field.strength * motion;
-      ctx.fillStyle = '#e6fff5';
-      ctx.shadowColor = '#9feeef';
-      ctx.shadowBlur = 11;
-      ctx.beginPath();
-      ctx.ellipse(field.x, field.y, 1.8 + motion * 1.7, 1.35, angle, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  function draw() {
-    ctx.clearRect(0, 0, width, height);
-    const radius = Math.min(144, width * .42);
-    const strength = field.strength;
-    if (strength > .01) {
-      const light = ctx.createRadialGradient(field.x, field.y, 0, field.x, field.y, radius * 1.25);
-      light.addColorStop(0, '#5194bc46');
-      light.addColorStop(.42, '#636cbb35');
-      light.addColorStop(1, '#5149a000');
-      ctx.globalAlpha = strength;
-      ctx.fillStyle = light;
-      ctx.fillRect(0, 0, width, height);
-      ctx.globalAlpha = 1;
-    }
-
-    const backdrop = baseColors.map(() => new Path2D());
-    const sparks = litColors.map(() => new Path2D());
-    for (const point of points) {
-      const x = point.x + Math.sin(time * .66 + point.phase * 6) * 3.6;
-      const y = point.y + Math.sin(time * .59 + point.x * .016 + point.phase) * 4.8;
-      const dx = field.x - x, dy = field.y - y;
-      const nearby = strength > .01 ? Math.max(0, 1 - Math.hypot(dx, dy) / radius) : 0;
-      const pull = nearby * strength * .48;
-      const drift = Math.sin(time * 1.8 + point.phase * 6) * pull * 12;
-      const px = x + dx * pull + drift;
-      const py = y + dy * pull - drift * .42;
-      const size = .49 + point.phase * .61;
-      dot(backdrop[point.lane], px, py, size);
-      if (nearby > .18) highlight(sparks[point.lane], px, py, size + nearby * 1.6);
-    }
-    ctx.globalAlpha = .66;
-    backdrop.forEach((path, index) => {
-      ctx.fillStyle = baseColors[index];
-      ctx.fill(path);
-    });
-    ctx.globalAlpha = strength * .87;
-    sparks.forEach((path, index) => {
-      ctx.fillStyle = litColors[index];
-      ctx.fill(path);
-    });
-    ctx.globalAlpha = 1;
-    drawMeteor();
-  }
-
-  function loop(now) {
-    frame = 0;
-    const elapsed = lastFrame ? Math.min(32, now - lastFrame) : 16;
-    lastFrame = now;
-    time += elapsed * .001;
-    const follow = 1 - Math.exp(-elapsed / 50);
-    const fade = 1 - Math.exp(-elapsed / (pointer.active ? 64 : 225));
-    const dx = (pointer.x - field.x) * follow, dy = (pointer.y - field.y) * follow;
-    field.x += dx;
-    field.y += dy;
-    const speed = pointer.active ? Math.hypot(dx, dy) / Math.max(1, elapsed) : 0;
-    field.speed += (speed - field.speed) * follow;
-    field.strength += ((pointer.active ? 1 : 0) - field.strength) * fade;
-    updateTrail();
-    draw();
-    schedule();
-  }
-
-  function schedule() {
-    const stationary = reducedMotion.matches || !finePointer.matches;
-    const moving = visible && !document.hidden && !stationary && width && height;
-    if (moving && !frame) frame = requestAnimationFrame(loop);
-    if (!moving) {
-      cancelAnimationFrame(frame);
-      frame = 0;
-      lastFrame = 0;
-    }
-    if (stationary && width && height) {
-      time = 0;
-      field.strength = 0;
-      field.speed = 0;
-      pointer.active = false;
-      trail.length = 0;
-      draw();
-    }
-  }
-
-  // Let the field fade beneath the status and stay above the browsable results.
-  function measureStage() {
+  function readScroll() {
     if (art.hidden) return;
-    const area = stage.getBoundingClientRect();
-    const controls = navigation.querySelector('.discovery-nav-row') || navigation;
-    const status = navigation.querySelector('#radar-crawl-clock');
-    const end = Math.max(controls.getBoundingClientRect().bottom, status?.getBoundingClientRect().bottom ?? 0);
-    art.style.setProperty('--discovery-height', `${Math.ceil(end - area.top + 38)}px`);
-    titleBounds = titles.map(title => {
-      const text = document.createRange();
-      text.selectNodeContents(title);
-      const bounds = text.getBoundingClientRect();
-      return {left:bounds.left - area.left - 7, right:bounds.right - area.left + 7,
-        top:bounds.top - area.top - 4, bottom:bounds.bottom - area.top + 4};
-    });
+    viewportBox = art.getBoundingClientRect();
+    scrollTarget = clamp(-viewportBox.top/(height*.82 || 1));
   }
 
-  const layoutObserver = new ResizeObserver(measureStage);
-  [header, search, navigation].forEach(element => layoutObserver.observe(element));
-  new ResizeObserver(([entry]) => {
-    ({width, height} = entry.contentRect);
-    if (width && height) {
-      const scale = Math.min(devicePixelRatio || 1, 1.75);
-      canvas.width = Math.round(width * scale);
-      canvas.height = Math.round(height * scale);
-      ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      seedPoints();
-      draw();
+  function measure() {
+    if (art.hidden) return;
+    refreshTheme();
+    readScroll();
+    const w = viewportBox.width, h = viewportBox.height;
+    if (!w || !h) return;
+    const scale = Math.min(devicePixelRatio || 1,1.5);
+    const backingWidth = Math.round(w*scale), backingHeight = Math.round(h*scale);
+    if (canvas.width!==backingWidth || canvas.height!==backingHeight || w!==width || h!==height) {
+      width=w;
+      height=h;
+      canvas.width=backingWidth;
+      canvas.height=backingHeight;
+      context.setTransform(backingWidth/width,0,0,backingHeight/height,0,0);
+      seedDust();
     }
-    schedule();
-  }).observe(art);
-  new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; schedule(); }).observe(art);
-  document.addEventListener('visibilitychange', schedule);
-  reducedMotion.addEventListener('change', schedule);
-  finePointer.addEventListener('change', schedule);
-  stage.addEventListener('pointermove', event => {
-    if (art.hidden || event.pointerType === 'touch' || !finePointer.matches || reducedMotion.matches) return;
-    const rect = art.getBoundingClientRect();
-    const x = event.clientX - rect.left, y = event.clientY - rect.top;
-    if (x < 0 || y < 0 || x > rect.width || y > rect.height) {
-      pointer.active = false;
+    textBoxes = titles.flatMap(title=>{
+      if (!title.getClientRects().length) return [];
+      range.selectNodeContents(title);
+      const box = range.getBoundingClientRect();
+      return [{left:box.left-viewportBox.left,right:box.right-viewportBox.left,
+        top:box.top-viewportBox.top,bottom:box.bottom-viewportBox.top}];
+    });
+    readScroll();
+  }
+
+  function titleShade(x,y) {
+    let alpha=1;
+    for (const box of textBoxes) {
+      const distance = Math.hypot(Math.max(box.left-x,0,x-box.right),Math.max(box.top-y,0,y-box.bottom));
+      alpha = Math.min(alpha,.3+.7*ease(clamp(distance/40)));
+    }
+    return alpha;
+  }
+
+  function softGlow(x,y,radius,channels,opacity,stretchX=1,stretchY=1) {
+    context.save();
+    context.translate(x,y);
+    context.scale(stretchX,stretchY);
+    const glow = context.createRadialGradient(0,0,0,0,0,radius);
+    glow.addColorStop(0,rgba(channels,opacity));
+    glow.addColorStop(.30,rgba(channels,opacity*.65));
+    glow.addColorStop(.63,rgba(channels,opacity*.19));
+    glow.addColorStop(.86,rgba(channels,opacity*.025));
+    glow.addColorStop(1,rgba(channels,0));
+    context.fillStyle = glow;
+    context.fillRect(-radius,-radius,radius*2,radius*2);
+    context.restore();
+  }
+
+  function aurora() {
+    context.globalCompositeOperation = sky.blend;
+    const morph = ease(scrollT);
+    hubs.forEach((hub,index)=>{
+      const {x,y,r,phase,pace} = hub;
+      const driftX = Math.sin(time*pace+phase)*.065+Math.sin(time*pace*.61+phase*2)*.028;
+      const driftY = Math.cos(time*pace*1.29+phase)*.072;
+      const direction = index%2 ? -1 : 1;
+      const breathe = .91+.09*Math.sin(time*.22+phase);
+      softGlow(width*(x+driftX+direction*morph*.084),height*(y+driftY-morph*.11),
+        clamp(r*(.76+width*.00029),320,580),tint(sky.clouds[index],sky.reading[index],morph),
+        sky.alpha[index]*breathe*(1-.51*morph),1.35,.76+index*.04);
+    });
+    context.globalCompositeOperation = 'source-over';
+  }
+
+  function moveLight(dt) {
+    const x = pointer.clientX-viewportBox.left;
+    const y = pointer.clientY-viewportBox.top;
+    const active = pointer.clientX!==null && x>=0 && x<=width && y>=0 && y<=height;
+    const move = damp(10,dt);
+    const fade = damp(active?6:4,dt);
+    if (active && light.strength<.008) {
+      light.x=x;
+      light.y=y;
+    }
+    const previousX=light.x, previousY=light.y;
+    if (active) {
+      light.x+=(x-light.x)*move;
+      light.y+=(y-light.y)*move;
+    }
+    light.vx += ((light.x-previousX)/dt-light.vx)*damp(12,dt);
+    light.vy += ((light.y-previousY)/dt-light.vy)*damp(12,dt);
+    light.strength += (Number(active)-light.strength)*fade;
+  }
+
+  function displace(point,x,y,dt) {
+    const dx=x+point.ox-light.x, dy=y+point.oy-light.y;
+    const distance=Math.hypot(dx,dy);
+    const speed=Math.hypot(light.vx,light.vy);
+    const strength=light.strength*ease(clamp(1-distance/150))*clamp(speed/500);
+    const radial = distance>0 ? strength/distance : 0;
+    const flow = speed>0 ? strength/speed : 0;
+    const shear = (dx*light.vy-dy*light.vx)<0 ? -1 : 1;
+    const driftX = (light.vx*.86-light.vy*.23*shear)*flow+dx*radial*.79;
+    const driftY = (light.vy*.86+light.vx*.23*shear)*flow+dy*radial*.79;
+    const friction=Math.exp(-4.1*dt);
+    point.vx=(point.vx+(driftX*850*point.layer.wind-point.ox*15)*dt)*friction;
+    point.vy=(point.vy+(driftY*850*point.layer.wind-point.oy*15)*dt)*friction;
+    point.ox+=point.vx*dt;
+    point.oy+=point.vy*dt;
+    point.glow+=(strength*.46-point.glow)*damp(4,dt);
+  }
+
+  function drawDust(dt) {
+    for (const point of dust) {
+      const phase=point.phase, sway=time*point.pace;
+      const baseX=point.x+Math.sin(sway*.71+phase)*(5+point.depth*3);
+      const baseY=point.y+Math.cos(sway*.64+phase)*(4+point.depth*2)-scrollT*height*.64*point.layer.parallax;
+      if (dt) displace(point,baseX,baseY,dt);
+      const x=baseX+point.ox, y=baseY+point.oy;
+      const breath=.86+.14*Math.sin(sway+phase);
+      context.globalAlpha=point.alpha*breath*(1+point.glow)*titleShade(x,y)*(1-.50*scrollT);
+      if (point.depth===0) {
+        context.fillStyle=sky.dust[point.color];
+        context.beginPath();
+        context.arc(x,y,point.r,0,circle);
+        context.fill();
+      } else {
+        const extent=point.r*(point.depth===1 ? 1.85 : 1.42);
+        context.drawImage(sprites[point.color][point.depth],x-extent,y-extent,extent*2,extent*2);
+      }
+    }
+    context.globalAlpha=1;
+  }
+
+  function paint(dt) {
+    context.clearRect(0,0,width,height);
+    aurora();
+    drawDust(dt);
+    if (light.strength>.012 && !reduce.matches) {
+      softGlow(light.x,light.y,220,sky.spot,
+        sky.spotAlpha*light.strength*titleShade(light.x,light.y)*(1-.58*scrollT));
+    }
+  }
+
+  const running = () => width>0 && !art.hidden && !document.hidden && inView && !reduce.matches;
+
+  function animate(now) {
+    frame=0;
+    if (!running()) return;
+    const dt=last ? clamp((now-last)/1000,.001,.034) : 1/60;
+    last=now;
+    time+=dt;
+    scrollT+=(scrollTarget-scrollT)*damp(6,dt);
+    moveLight(dt);
+    paint(dt);
+    frame=requestAnimationFrame(animate);
+  }
+
+  function synchronize() {
+    if (running()) {
+      if (!frame) {
+        last=0;
+        frame=requestAnimationFrame(animate);
+      }
       return;
     }
-    if (!pointer.active) {
-      field.x = x;
-      field.y = y;
-      field.speed = 0;
-      if (trail.length && Math.hypot(x - trail.at(-1).x, y - trail.at(-1).y) > 32) trail.length = 0;
+    if (frame) cancelAnimationFrame(frame);
+    frame=0;
+    last=0;
+    if (reduce.matches && inView && !art.hidden && !document.hidden && width>0) {
+      scrollT=0;
+      paint(0);
     }
-    Object.assign(pointer, {x,y,active:true});
+  }
+
+  const resize = new ResizeObserver(()=>{
+    measure();
+    synchronize();
   });
-  stage.addEventListener('pointerleave', () => { pointer.active = false; });
-  window.addEventListener('scroll', () => { pointer.active = false; }, {passive:true});
-  measureStage();
+  resize.observe(art);
+  for (const title of titles) resize.observe(title);
+  new IntersectionObserver(([entry])=>{
+    inView=entry.isIntersecting;
+    if (inView) measure();
+    synchronize();
+  }).observe(art);
+  const settings = new MutationObserver(()=>{
+    measure();
+    synchronize();
+  });
+  settings.observe(art,{attributes:true,attributeFilter:['hidden']});
+  settings.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  window.addEventListener('pointermove',event=>{
+    if (event.pointerType==='touch' || art.hidden || reduce.matches) return;
+    pointer.clientX=event.clientX;
+    pointer.clientY=event.clientY;
+  },{passive:true});
+  document.documentElement.addEventListener('pointerleave',()=>{ pointer.clientX=null; });
+  window.addEventListener('scroll',readScroll,{passive:true});
+  document.addEventListener('visibilitychange',synchronize);
+  reduce.addEventListener('change',()=>{
+    if (reduce.matches) {
+      time=0;
+      light.strength=0;
+      for (const point of dust) Object.assign(point,{ox:0,oy:0,vx:0,vy:0,glow:0});
+    }
+    synchronize();
+  });
+  measure();
 })();
