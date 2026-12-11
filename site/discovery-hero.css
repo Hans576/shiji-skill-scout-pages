@@ -10,24 +10,6 @@
   margin-bottom: 14px;
 }
 
-#discovery-backdrop {
-  position: absolute;
-  z-index: -1;
-  inset: 0 0 auto;
-  height: clamp(440px, 77vh, 710px);
-  pointer-events: none;
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 48%, rgba(0,0,0,.45) 76%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 48%, rgba(0,0,0,.45) 76%, transparent 100%);
-}
-
-#discovery-backdrop[hidden] { display: none; }
-
-#discovery-backdrop canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
 .is-discovery .discovery-search-content { width: min(585px, 61%); min-width: 0; }
 .discovery-hero-title {
   margin: 0 0 16px;
@@ -70,7 +52,6 @@
   .is-discovery .discovery-search-shell { min-height: 133px; padding: 18px 0; }
   .is-discovery .discovery-search-content { width: 100%; }
   .discovery-hero-title { margin-bottom: 11px; font-size: 29px; }
-  #discovery-backdrop { height: clamp(420px, 72vh, 560px); }
   .discovery-hero-submit { min-width: 55px; font-size: 14px; }
   #filter-region.is-discovery .discovery-search-shell #search-input { padding-inline: 35px 44px; font-size: 13px; }
 }

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>拾技 · Skill Scout — AI 技能发现与个人工作台</title>
   <link rel="stylesheet" href="./workflows.css?v=8">
-  <link rel="stylesheet" href="./discovery-hero.css?v=5">
+  <link rel="stylesheet" href="./discovery-hero.css?v=6">
   <link rel="icon" href="./scout-mark.svg" type="image/svg+xml">
   <script>
     document.documentElement.dataset.scoutStart = location.hash === '#workshop' ? 'workshop' : 'discovery';
@@ -30,7 +30,7 @@
   <script src="./workflows.js?v=8" defer></script>
   <script src="./live-github.js?v=1" defer></script>
   <script id="scout-app" src="./app.js?v=2" defer></script>
-  <script src="./discovery-particles.js?v=5" defer></script>
+  <script src="./discovery-particles.js?v=6" defer></script>
   <style>
     :root {
       --bg: #F4F3EF;
@@ -945,6 +945,19 @@
     @media (max-width:600px) {
       .discovery-nav-row .seg-btn {padding-inline:7px}
     }
+
+    #discovery-backdrop {
+      position: absolute;
+      z-index: -1;
+      inset: 0 0 auto;
+      height: var(--discovery-sky-height, 280px);
+      overflow: hidden;
+      pointer-events: none;
+      -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 66%, rgba(0, 0, 0, 0.5) 84%, transparent 100%);
+      mask-image: linear-gradient(to bottom, #000 0%, #000 66%, rgba(0, 0, 0, 0.5) 84%, transparent 100%);
+    }
+    #discovery-backdrop[hidden] { display: none; }
+    #discovery-backdrop canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
 
     .scout-loading { padding: 24px 2px; color: var(--text-secondary); font-size: 14px; }
     .scout-loading-workshop { display: none; }
