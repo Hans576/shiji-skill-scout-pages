@@ -3,7 +3,7 @@ const THEME_KEY = 'skill-scout.theme';
 const FIRST_PAGE_SIZE = 24;
 const LOAD_MORE_SIZE = 60;
 const RAW_DATA = globalThis.ScoutCatalog;
-if (!Array.isArray(RAW_DATA?.skills) || !globalThis.ScoutWorkshop || !globalThis.ScoutSearch) {
+if (!Array.isArray(RAW_DATA?.skills) || !globalThis.ScoutSearch) {
   document.getElementById('scout-loading').textContent = '技能目录暂时未能加载，请刷新页面重试。';
   throw new Error('Skill Scout startup resources are unavailable');
 }
@@ -39,7 +39,7 @@ const ICONS = {
   refresh: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>'
 };
 
-function defaultUserState() {
+function starterLibrary() {
   return {
     savedIds: ['find-skills', 'skill-creator', 'humanizer-zh', 'remotion', 'smart-charts', 'ppt-master', 'video-use', 'gh-epicgames-unreal-engine-skills', 'gh-quodsoler-unreal-engine-skills', 'gh-1374600146-manga-screenwriter'],
     privateSkills: [],
@@ -85,6 +85,12 @@ function defaultUserState() {
   };
 }
 
+function defaultUserState() {
+  const base = starterLibrary();
+  return {...base, savedIds:[], collections:base.collections.map(c=>({...c,items:[]}))};
+}
+
+const RADAR_CACHE = 'skill-scout.radar.cache.v2';
 let persistedState = null;
 let storageWarning = '';
 let protectSavedState = false;
@@ -114,7 +120,8 @@ function validateBackup(data) {
   return {
     savedIds:[...new Set(data.savedIds)], privateSkills:data.privateSkills, liveCrawled:data.liveCrawled || [],
     notes:data.notes || {}, manualOverrides:data.manualOverrides || {},
-    workflows:ScoutWorkshop.validateWorkflows(data.workflows ?? []),
+    workflows:globalThis.ScoutWorkshop ? ScoutWorkshop.validateWorkflows(data.workflows ?? []) :
+      (Array.isArray(data.workflows ?? []) ? (data.workflows ?? []) : (()=>{ throw Error('invalid workflows'); })()),
     collections:data.collections.map((c,i)=>({...c,color:/^#[a-f0-9]{6}$/i.test(c.color) ? c.color : COL_COLORS[i % COL_COLORS.length]}))
   };
 }
@@ -124,7 +131,7 @@ function loadUserState() {
     if (persistedState === null) return defaultUserState();
     const original = JSON.parse(persistedState);
     const migrated = validateBackup(original);
-    if (original.workflows?.some(row => !Array.isArray(row.stages))) {
+    if (globalThis.ScoutWorkshop && original.workflows?.some(row => !Array.isArray(row?.stages))) {
       try {
         const next = JSON.stringify(migrated);
         if (localStorage.getItem(STORAGE_KEY) === persistedState) {
@@ -138,28 +145,97 @@ function loadUserState() {
     return migrated;
   } catch {
     protectSavedState = true;
-    storageWarning = '原存档暂时不可读取，本页改动可先导出备份';
+    storageWarning = '暂时无法读取原存档，已保护原数据。可在个人库导出原始存档';
     return defaultUserState();
   }
 }
 let userState = loadUserState();
+// Keep the public feed outside the personal backup. Retain referenced files even after rotation.
+function commitPersonal(edit) {
+  const previous = userState;
+  const draft = structuredClone(previous);
+  if (edit(draft) === false) return false;
+  userState = draft;
+  if (saveUserState()) return true;
+  userState = previous;
+  return false;
+}
+
+function personalSnapshot(state) {
+  const ids = referencedRadarIds(state);
+  return {...state,liveCrawled:state.liveCrawled.filter(row=>ids.has(row.id) || row._liveManualAt)};
+}
+function withRadar(state) {
+  const active = radarActiveItems();
+  const ids = new Set(active.map(row=>row.id));
+  return {...state,liveCrawled:[...active, ...state.liveCrawled.filter(row=>!ids.has(row.id))]};
+}
+
 function saveUserState() {
   try {
-    if (protectSavedState || localStorage.getItem(STORAGE_KEY) !== persistedState) {
-      storageWarning = '本页未写入存档，请先导出备份再重新打开';
+    const disk = localStorage.getItem(STORAGE_KEY);
+    if (protectSavedState || disk !== persistedState) {
+      storageWarning = '其他页面已更改资料，当前修改未保存。请重新打开后重试';
+      if (protectSavedState) storageWarning = '原存档无法读取，已保护原数据。请先导出备份';
       toast(storageWarning);
       return false;
     }
-    const serialized = JSON.stringify(userState);
+    const serialized = JSON.stringify(personalSnapshot(userState));
     localStorage.setItem(STORAGE_KEY, serialized);
     persistedState = serialized;
     storageWarning = '';
     return true;
   } catch {
-    storageWarning = '浏览器未保存更改，请先导出备份';
-    toast(storageWarning); return false;
+    storageWarning = '浏览器未保存更改，请检查剩余空间或导出备份';
+    toast(storageWarning);
+    return false;
   }
 }
+
+// Rebase a bookmark change on the latest saved library. Never apply a stale workflow
+// edit on top of another tab's workflow. A conflicting tab is notified instead.
+function changeBookmarks(ids, add) {
+  const before = userState;
+  const oldDisk = persistedState;
+  try {
+    const current = localStorage.getItem(STORAGE_KEY);
+    if (current !== persistedState && !protectSavedState) {
+      const other = current === null ? defaultUserState() : validateBackup(JSON.parse(current));
+      userState = withRadar(other);
+      persistedState = current;
+    }
+    const saved = new Set(userState.savedIds);
+    for (const id of ids) add ? saved.add(id) : saved.delete(id);
+    userState = {...userState,savedIds:[...saved]};
+    if (saveUserState()) return true;
+  } catch { toast('收藏未保存，请检查浏览器存储后重试'); }
+  userState = before;
+  persistedState = oldDisk;
+  return false;
+}
+
+let pendingExternal = false;
+window.addEventListener('storage',event=>{
+  if ((event.key && event.key !== STORAGE_KEY) || protectSavedState || persistedState === event.newValue) return;
+  pendingExternal = true;
+  syncPersonal();
+});
+function syncPersonal() {
+  if (!pendingExternal || protectSavedState) return;
+  if (ui.view === 'workshop' || ui.inspectorId || document.querySelector('dialog[open]')) return;
+  try {
+    const current = localStorage.getItem(STORAGE_KEY);
+    pendingExternal = false;
+    if (current === persistedState) return;
+    const next = current === null ? defaultUserState() : validateBackup(JSON.parse(current));
+    userState = withRadar(next);
+    persistedState = current;
+    storageWarning = '';
+    render();
+  } catch { toast('其他页面有修改，暂时无法同步，请刷新后重试'); }
+}
+window.addEventListener('focus',syncPersonal);
+document.addEventListener('close',()=>queueMicrotask(syncPersonal),true);
 
 function toggleTheme() {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -172,7 +248,7 @@ async function copyGroupText(value,success) {
   catch { toast('复制失败，请检查剪贴板权限后重试'); }
 }
 function downloadJson(value,filename) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
+  const url = URL.createObjectURL(new Blob([typeof value === 'string' ? value : JSON.stringify(value,null,2)],{type:'application/json'}));
   const anchor = document.createElement('a');
   anchor.href=url; anchor.download=filename; anchor.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -189,7 +265,7 @@ function routeFromHash() {
       if (Object.hasOwn(RAW_DATA.suites, suiteFocus)) return {view:'suites', suiteFocus};
     } catch { /* Treat an invalid address as the discovery page. */ }
   }
-  const radarTab = {'#radar':'top', '#explore-top':'top', '#explore-rising':'rising'}[hash] || 'all';
+  const radarTab = {'#radar':'top', '#explore-top':'top', '#explore-fresh':'fresh', '#explore-niche':'niche', '#explore-rising':'rising'}[hash] || 'all';
   return {view:'explore', radarTab};
 }
 
@@ -296,13 +372,14 @@ function renderGhStarPill(s) {
   if (!repo) return '';
   const record = starRecord(s, repo);
   const n = record?.count;
-  const detail = record ? `GitHub Stars: ${n.toLocaleString('en-US')}` : 'GitHub 星数待读取';
+  const detail = record ? `GitHub Stars: ${n.toLocaleString('en-US')} · 整个仓库累计${record.at ? ' · ' + localDate(record.at) : ''}` : 'GitHub 星数待读取';
   const icon = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg>';
   return `<span class="gh-star-pill${!record ? ' muted' : n >= 1000 ? ' high' : ''}" data-gh-repo="${esc(repo)}" data-gh-value="${Number.isSafeInteger(s.stars) ? s.stars : ''}" data-gh-sampled="${esc(s._starSampledAt || '')}" title="${esc(detail)}">${icon}<span>${record ? fmtGhStars(n) : '—'}</span></span>`;
 }
 
 let radarRead, radarReadCache, radarSnapshot, radarReadAt = 0, radarPollAt = 0, automaticRadarTimer;
-const canReadRadar = location.protocol === 'https:' || ['localhost','127.0.0.1'].includes(location.hostname);
+const radarUrl = location.protocol === 'file:' ? 'https://hans576.github.io/shiji-skill-scout-pages/data/radar.json' : './data/radar.json';
+const canReadRadar = ['https:','file:'].includes(location.protocol) || ['localhost','127.0.0.1'].includes(location.hostname);
 const radarIsDue = () => ui.view === 'explore' && !document.hidden && Date.now() - radarPollAt >= 5 * 60 * 1000;
 
 function scheduleRadarRefresh() {
@@ -317,7 +394,7 @@ async function readRadarSnapshot({refresh = false} = {}) {
   if (radarRead) return radarRead;
   if (!refresh && radarReadCache && Date.now() - radarReadAt < 5 * 60 * 1000) return radarReadCache;
   radarRead = (async () => {
-    const response = await fetch('./data/radar.json', {cache:'no-cache', signal:AbortSignal.timeout(12000)});
+    const response = await fetch(radarUrl, {cache:'no-cache',credentials:'omit',signal:AbortSignal.timeout(12000)});
     if (!response.ok) {
       const throttled = response.status === 429 || response.status === 403;
       throw new Error(throttled ? '榜单访问目前受限，保留原榜单。' : '共享榜单暂时不可用，保留原榜单。');
@@ -329,6 +406,7 @@ async function readRadarSnapshot({refresh = false} = {}) {
     radarReadAt = Date.now();
     return data;
   })();
+  updateRadarClock();
   try { return await radarRead; } finally { radarRead = null; }
 }
 
@@ -354,7 +432,7 @@ function rememberStars(samples) {
 }
 
 async function hydrateVisibleStars() {
-  if (starInFlight || document.hidden || Date.now() < starRetryAfter) return;
+  if (starInFlight || githubCollecting || githubPickerRequests || document.hidden || Date.now() < starRetryAfter) return;
   const missing = new Set();
   const now = Date.now();
   for (const el of document.querySelectorAll('[data-gh-repo]')) {
@@ -377,13 +455,14 @@ async function hydrateVisibleStars() {
   try {
     await readRadarSnapshot().catch(() => null);
     for (const repo of missing) {
+      if (githubCollecting || githubPickerRequests || document.hidden) break;
       if (starCache[repo] || !githubLiveClient) continue;
       try {
         const count = await githubLiveClient.readStars(repo);
         rememberStars([[repo,count,new Date().toISOString()]]);
       } catch (error) {
         if (error?.limited) {
-          starRetryAfter = Math.max(Date.now() + 60 * 1000, githubLiveClient.retryAt());
+          starRetryAfter = Math.max(Date.now() + 60 * 1000, Number(error.retryAt || githubLiveClient.retryAt()) || 0);
           break;
         }
       }
@@ -409,7 +488,9 @@ function toast(msg) {
 
 function predictSkillMeta(name, desc, url = '') {
   const nk = (name || '').toLowerCase();
-  const txt = `${nk} ${(desc || '').toLowerCase()} ${(url || '').toLowerCase()}`;
+  // Owner names, revision hashes and links are not signals of the task.
+  const clean = value => value.toLowerCase().replace(/https?:\/\/\S+|\b[0-9a-f]{7,64}\b/gi,' ').replace(/_/g,'-');
+  const txt = clean(nk + ' ' + (desc || ''));
   let suiteId = null, suiteName = null, eco = '通用独立';
   if (/^lark-|feishu|飞书/.test(txt)) { suiteId = 'lark'; suiteName = '飞书办公套件'; eco = '飞书'; }
   else if (/^dbs(?:-|$)/.test(nk)) { suiteId = 'dbs'; suiteName = 'DBS 商业诊断套件'; eco = 'DBS'; }
@@ -423,40 +504,51 @@ function predictSkillMeta(name, desc, url = '') {
   else eco = '个人收录';
 
   const rules = [
-    ['游戏与3D创作', 'Unreal Engine (UE5)', /(unreal|ue5|blueprint|蓝图)/],
-    ['游戏与3D创作', 'Blender 3D与资产管线', /(blender|3d|shader|建模|材质|fbx|glb)/],
-    ['游戏与3D创作', 'Unity / Godot / 多引擎', /(unity|godot|gamedev|游戏引擎)/],
+    ['游戏与3D创作','游戏玩法与关卡设计',/玩法|关卡|游戏策划|\b(?:game|level)[- ]design\b/],
+    ['网站与代码开发','前端框架与网页动效',/\b(?:vite|vue|react|svelte|frontend|tailwind|gsap|nextjs)\b/],
+    ['网站与代码开发','程序语言与代码重构',/\b(?:typescript|javascript|ts|refactor|rust|python)\b|代码重构/],
+    ['游戏与3D创作', 'Unreal Engine (UE5)', /(\bunreal\b|\bue5\b|虚幻引擎)/],
+    ['游戏与3D创作','Unity / Godot / 多引擎',/\bgame[- ]dev(?:elopment)?\b/],
+    ['产品、商业与增长','竞品调研、SEO与营销',/last30days|舆情|社媒调研/],
+    ['AI自动化与助手','任务拆解与项目跟进',/breakdown-plan|step-by-step construction plan|任务拆解/],
+    ['UI与品牌视觉设计','品牌规范与视觉风格',/brand (?:identity|design)|comprehensive design skill|品牌设计/],
+    ['网站与代码开发','后端架构、API与MCP',/\b(?:backend|api|mcp|graphql|server)\b/],
+    ['网站与代码开发','身份认证、安全与合规',/\bsecurity\b|sec-check|合规/],
+    ['网站与代码开发','移动端与桌面应用',/\bmobile-native\b|桌面应用/],
+    ['AI自动化与助手','浏览器操作与桌面自动化',/computer-use|form-filling/],
+    ['游戏与3D创作', 'Blender 3D与资产管线', /(blender|\b3d\b|shader|建模|材质|fbx|glb)/],
+    ['游戏与3D创作', 'Unity / Godot / 多引擎', /(\bunity\b|godot|gamedev|游戏引擎)/],
     ['游戏与3D创作', '网页 2D/3D 游戏开发', /(three\.?js|phaser|webgl|游戏)/],
-    ['AI漫剧与短视频', '漫剧剧本与开头钩子', /(漫剧|剧本|分镜|钩子|hook|screenwriter)/],
+    ['AI漫剧与短视频', '漫剧剧本与开头钩子', /(漫剧|剧本|分镜|钩子|\bhook\b|screenwriter)/],
     ['AI漫剧与短视频', 'AI视频提示词与生成', /(seedance|sora|kling|runway|视频提示词|即梦)/],
     ['AI漫剧与短视频', '口播剪辑与视频动效', /(remotion|hyperframes|video|剪辑|口播|短片|成片)/],
-    ['AI漫剧与短视频', 'AI配音与自动字幕', /(elevenlabs|tts|voice|配音|旁白|字幕|音频)/],
+    ['AI漫剧与短视频', 'AI配音与自动字幕', /(elevenlabs|\b(?:tts|voice)\b|配音|旁白|字幕|音频)/],
     ['自媒体图文与写作', '小红书/爆款标题与文案', /(小红书|抖音|公众号|标题|爆款|文案|copywriting)/],
     ['自媒体图文与写作', '长文共创与去AI味润色', /(humanizer|writing|润色|去ai|长文|写作)/],
     ['自媒体图文与写作', '文章配图、插画与封面', /(illustration|imagegen|插画|配图|生图|封面)/],
     ['PPT与办公', '做PPT与数据图表', /(ppt|slide|chart|图表|幻灯片|演示文稿)/],
     ['PPT与办公', '飞书高效办公套件', /(lark|feishu|飞书)/],
     ['PPT与办公', '知识库与笔记整理', /(obsidian|notion|notebooklm|笔记|知识库)/],
-    ['PPT与办公', 'Word/Excel/PDF批处理', /(docx|xlsx|pdf|word|excel|表格|文档)/],
+    ['PPT与办公', 'Word/Excel/PDF批处理', /(docx|xlsx|\b(?:pdf|word|excel)\b|表格|文档)/],
     ['UI与品牌视觉设计', 'Figma设计与代码还原', /(figma|设计系统|组件库)/],
-    ['UI与品牌视觉设计', '网页/App界面与UX评审', /(ui|ux|界面设计|前端设计)/],
+    ['UI与品牌视觉设计', '网页/App界面与UX评审', /(\b(?:ui|ux)\b|界面设计|前端设计)/],
     ['产品、商业与增长', '需求洞察与PRD文档', /(prd|brd|mrd|需求|用户故事)/],
     ['产品、商业与增长', '竞品调研、SEO与营销', /(seo|竞品|营销|增长|analytics)/],
     ['产品、商业与增长', '商业模式诊断与决策', /(dbs|商业|诊断|战略|决策)/],
     ['AI工程与模型评测', '模型评测与数据集', /(braintrust|\beval\b|benchmark-model|\brag\b|评测|数据集)/],
     ['AI工程与模型评测', 'AI应用SDK与网关', /(langgraph|ai-sdk|gateway|llm|openai|claude)/],
-    ['AI自动化与助手', '找技能与封装新Skill', /(skill-creator|find-skills|skill)/],
+    ['AI自动化与助手', '找技能与封装新Skill', /(skill-creator|find-skills|技能封装)/],
     ['AI自动化与助手', '定时任务与自动流', /(schedule|cron|automation|定时|自动化)/],
     ['AI自动化与助手', '多Agent协作与质检', /(agent|orchestrat|workflow|工作流|多智能体)/],
-    ['网站与代码开发', '调试排错与代码审计', /(debug|test|playwright|audit|qa|review|调试|测试|审计)/],
+    ['网站与代码开发', '调试排错与代码审计', /(debug|\btests?\b|playwright|audit|\bqa\b|\breview\b|调试|测试|审计)/],
     ['网站与代码开发', '云部署、发布与运维', /(deploy|vercel|docker|cicd|cloud|部署|运维)/],
     ['网站与代码开发', '网页抓取与逆向分析', /(scrape|crawl|reverse|爬虫|抓取|逆向)/],
     ['网站与代码开发', '前端框架与网页动效', /(react|next|vue|tailwind|css|gsap|前端|动效)/]
   ];
-  for (const [cat, sub, re] of rules) {
-    if (re.test(txt)) return { category: cat, subcategory: sub, suiteId, suiteName, ecosystem: eco };
+  for (const text of [clean(nk),txt]) for (const [cat, sub, re] of rules) {
+    if (re.test(text)) return { category: cat, subcategory: sub, suiteId, suiteName, ecosystem: eco };
   }
-  return { category: '网站与代码开发', subcategory: '后端架构、API与MCP', suiteId, suiteName, ecosystem: eco };
+  return { category: '其他用途', subcategory: '', suiteId, suiteName, ecosystem: eco };
 }
 
 const publicCards = RAW_DATA.skills.map(skill => ({...skill, _kind:'catalog', _private:false, _note:''}));
@@ -488,7 +580,7 @@ function allSkills() {
 const isSaved = id => userState.savedIds.includes(id);
 
 function getScopedSkills(full) {
-  if (ui.view === 'explore') return full.filter(s => !s._private && safeWebUrl(s.sourceUrl));
+  if (ui.view === 'explore') return full.filter(s => !s._private && !s._githubUnverified && safeWebUrl(s.sourceUrl));
   if (ui.view === 'suites') return full.filter(s => s.suiteId === ui.suiteFocus);
   if (ui.view === 'library') {
     if (ui.libTab === 'saved') return full.filter(s => isSaved(s.id));
@@ -551,9 +643,13 @@ function findIngestMatches(catalog, text, target = parseIngestGitHub(text)) {
     const matches = [];
     for (const skill of catalog) {
       if (target.ref) {
-        const primary = parseIngestGitHub(skill.sourceUrl);
-        if (skill.ingestStatus !== 'draft' && primary &&
-            primary.repo === target.repo && primary.ref === target.ref && primary.path === target.path) matches.push(skill);
+        // A moving branch and a pinned revision can name the same file.
+        const samePath = [skill,skill.skillNotes,...(Array.isArray(skill.variants) ? skill.variants : [])]
+          .some(item => [item?.sourceUrl,item?.fileUrl,item?.sourceSnapshotUrl].some(url=>{
+            const ref = parseIngestGitHub(url);
+            return ref && ref.repo === target.repo && ref.path === target.path;
+          }));
+        if (skill.ingestStatus !== 'draft' && samePath) matches.push(skill);
         continue;
       }
       const entries = [skill, ...(Array.isArray(skill.variants) ? skill.variants : [])];
@@ -637,6 +733,23 @@ async function lookupIngestSkill(target, signal) {
   if (!/^SKILL\.md$/i.test(parts.at(-1))) return null;
   // GitHub can represent a branch containing slashes without URL-encoding the ref.
   const attempts = target.ref && !target.ref.includes('/') ? Math.min(parts.length, 5) : 1;
+  // Read public files directly. Only fall back to the contents API for ambiguous refs or blocked hosts.
+  const branch = target.ref || 'HEAD';
+  const rawUrl = 'https://raw.githubusercontent.com/' + target.repo + '/' +
+    [...branch.split('/'),...parts].map(encodeURIComponent).join('/');
+  try {
+    const response = await fetch(rawUrl,{signal,credentials:'omit',referrerPolicy:'no-referrer'});
+    if (response.ok && Number(response.headers.get('content-length') || 0) <= 132000) {
+      const raw = await response.text();
+      if (raw.length > 132000) return null;
+      const info = globalThis.ScoutLiveGithub?.metadata ? ScoutLiveGithub.metadata(raw,parts.join('/')) : parseIngestFrontmatter(raw);
+      const source = parseIngestGitHub(rawUrl);
+      return info && source ? {...info,source} : null;
+    }
+    if (response.status===404 || response.status===429) return null;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+  }
   for (let offset = 0; offset < attempts; offset++) {
     const path = parts.slice(offset).join('/');
     const ref = target.ref && [target.ref, ...parts.slice(0, offset)].join('/');
@@ -652,7 +765,7 @@ async function lookupIngestSkill(target, signal) {
     if (!canonical || canonical.repo !== target.repo || (!ref && canonical.path !== path)) return null;
     const source = ref ? { ...canonical, ref, path } : canonical;
     const raw = new TextDecoder().decode(Uint8Array.from(atob(payload.content), char => char.charCodeAt(0)));
-    const metadata = parseIngestFrontmatter(raw);
+    const metadata = globalThis.ScoutLiveGithub?.metadata ? ScoutLiveGithub.metadata(raw,path) : parseIngestFrontmatter(raw);
     return metadata ? { ...metadata, source } : null;
   }
   return null;
@@ -667,8 +780,14 @@ function quickIngestInput(rawInput) {
 function radarEntryKey(skill) {
   const gh = githubEntry(skill.sourceUrl);
   if (!gh) return '';
-  const path = gh.path || skill.entryPath || skill.path;
+  const path = radarFilePath(skill,gh) || skill.path;
   return typeof path === 'string' && path ? gh.repo + '/' + path.replace(/^\/+/, '') : '';
+}
+
+function radarFilePath(skill, source) {
+  const explicit = typeof skill.entryPath === 'string' ? skill.entryPath.replace(/^\/+/, '') : '';
+  if (explicit && (!source.path || source.path === explicit || source.path.endsWith('/'+explicit))) return explicit;
+  return source.path;
 }
 
 function radarActiveItems() {
@@ -742,7 +861,7 @@ function skillDisplayTitle(skill) {
   const copy = !skill._private && getSkillCardCopy(skill);
   const title = typeof skill.titleZh === 'string' ? skill.titleZh.trim() : '';
   const plain = copy?.title || (/\p{Script=Han}/u.test(title) && !/^(?:原文已定位\s*·|用途待核实$)/.test(title) ? title : '');
-  return plain || (skill._private ? '个人新增 Skill' : (skill.categoryV2 || '查看 Skill 用途'));
+  return plain || (skill._private ? '个人新增 Skill' : (skill.categoryV2 && skill.categoryV2 !== '其他用途' ? skill.categoryV2 + ' · 待核实' : '用途待核实'));
 }
 
 function catalogSkillPurpose(skill) {
@@ -773,19 +892,37 @@ function normalizeSkillPrompt(value) {
 }
 
 function skillPromptText(skill, forCopy = false) {
+  if (skill._githubUnverified) {
+    return forCopy ? `请先核实这个项目是否有可用的 SKILL.md，再说明用途、所需材料和交付物。\n${sourceForPrompt(skill)}` : '';
+  }
   const copy = !skill._private && getSkillCardCopy(skill);
   const prompts = copy?.prompt === null ? [] : [copy?.prompt, skill.usageTip];
   for (const value of prompts) {
     const prompt = normalizeSkillPrompt(value);
     if (isSpecificSkillPrompt(prompt)) {
-      return forCopy && skill.name && !prompt.toLowerCase().includes(skill.name.toLowerCase()) ? `用 ${skill.name}：${prompt}` : prompt;
+      if (!forCopy) return prompt;
+      const task = skill.name && !prompt.toLowerCase().includes(skill.name.toLowerCase()) ? `用 ${skill.name}：${prompt}` : prompt;
+      const {input,output} = skillCardIO(skill);
+      const delivery = input && output ? '我会提供：' + input + '\n请交付：' + output : '';
+      return [task,delivery,sourceForPrompt(skill),'若没有对应工具或需要额外授权，请先告诉我。'].filter(Boolean).join('\n');
     }
   }
   if (!forCopy) return '';
   const {input, output} = skillCardIO(skill);
-  const source = safeWebUrl(skill.sourceUrl);
-  return [`请按 ${skill.name} 的说明处理。`, input ? `我会提供${input}。` : '我的输入材料是：[补充材料]。',
-    output ? `请交付${output}。` : '我要的成品是：[说明交付物]。', source ? `Skill 原文：${source}` : '如需额外材料，请先向我确认。'].join('');
+  const source = sourceForPrompt(skill);
+  if (!source) return '请先向我索取「' + skill.name + '」的使用说明，确认用途、适用平台和依赖，再与我核对目标。';
+  const materials = input && output && !/以原文为准|待核实/.test(input+output)
+    ? '我会提供' + input + '，预期得到' + output + '。请先核对原文能否支持这项要求。'
+    : '请列出需要的材料和能交付的具体文件或结果，再问我需要哪一种。';
+  return '请先核对「' + skill.name + '」的说明。' + materials + '如缺安装、授权或付费条件请先告知。\n' + source;
+}
+
+function sourceForPrompt(skill) {
+  const reference = skillUsage(skill).reference;
+  const url = safeWebUrl(reference) ? reference : safeWebUrl(skill.sourceUrl) ? skill.sourceUrl : '';
+  if (!url) return '';
+  const original = /\/SKILL\.md(?:$|[?#])/i.test(url);
+  return (original ? 'Skill 原文：' : '项目来源：') + url;
 }
 
 function renderSkillPrompt(skill) {
@@ -794,6 +931,7 @@ function renderSkillPrompt(skill) {
 }
 
 function renderSkillIO(skill) {
+  if (skill._githubUnverified) return '<p class="card-desc">GitHub 相关项目 · 待核实 SKILL.md</p>';
   const {input, output} = skillCardIO(skill);
   return `<dl class="skill-io"><div><dt>给它</dt><dd>${esc(input || '输入待核实')}</dd></div>
     <div><dt>产出</dt><dd>${esc(output || '产出待核实')}</dd></div></dl>`;
@@ -805,7 +943,13 @@ function skillSourceLink(skill) {
 
 const preferredSkills = new Set(OVERLAPS.map(group => group.recommendedId));
 function preferredSkillMark(skill) {
-  return preferredSkills.has(skill.id) ? '<span class="badge b-best">同类首选</span>' : '';
+  const best = preferredSkills.has(skill.id) ? '<span class="badge b-best">同类首选</span>' : '';
+  if (skill._private) return best;
+  const {smokeTest,complete,reference} = skillUsage(skill);
+  const file = /\/SKILL\.md(?:$|[?#])/i.test(reference || '');
+  const label = smokeTest ? '有实测样例' : complete ? '资料齐全' : file ? '有说明文件' : '待核实';
+  const hint = smokeTest ? '详情中可看实测记录' : '仅供判断资料完整度，未验证运行效果。星数属于整个项目。';
+  return best + '<span class="source-state" title="' + hint + '">' + label + '</span>';
 }
 
 function renderSkillTags(skill) {
@@ -814,7 +958,8 @@ function renderSkillTags(skill) {
     tags.map(tag => '<span class="badge b-cat">' + esc(tag) + '</span>').join('') + '</div>' : '';
 }
 
-function discoveryRankingEvidence({rank, week, growth, candidate} = {}) {
+function discoveryRankingEvidence({rank, week, growth, candidate, discovered} = {}) {
+  if (discovered) return '<span class="badge b-cat">首次发现 ' + esc(localDate(discovered)) + '</span>';
   if (rank) return `<span class="rank-num${rank <= 3 ? ` rank-${rank}` : ''}" aria-label="第 ${rank} 名">${rank}</span>`;
   if (growth) return `<span class="weekly-growth">${esc(growth.label)} +${growth.count.toLocaleString('zh-CN')}</span>`;
   if (week) return `<span class="weekly-growth" title="${esc(week.fromDate)} 至 ${esc(week.toDate)}（UTC）">近 7 日新增 +${week.added.toLocaleString('zh-CN')}</span>`;
@@ -850,7 +995,7 @@ function renderSkillCard(skill, {batch = false, discovery = false} = {}) {
     ${renderSkillPrompt(skill)}
     <div class="card-actions">
       <div class="card-actions-left">
-        <button class="btn btn-xs discovery-card-copy" data-copy-prompt="${id}">复制给 AI</button>
+        <button class="btn btn-xs discovery-card-copy" data-copy-prompt="${id}">${skillPromptText(skill) ? '复制给 AI' : '复制核对说明'}</button>
         <button class="btn btn-ghost btn-xs" data-quick-workflow="${id}">＋ 工作流</button>
         <button class="btn btn-ghost btn-xs" data-open-inspector="${id}">查看详情</button>
       </div>
@@ -904,7 +1049,8 @@ function radarStatusMarkup(data, localLast) {
   const sampledAt = usableSample(at);
   const late = data?.status === 'stale' || (sampledAt && Date.now() - sampledAt >= RADAR_STALE_MS);
   return [
-    sampledAt ? `<span>云端榜单更新于 <time datetime="${esc(at)}">${esc(localDate(at))}</time></span>` : '<span>云端榜单暂未读取</span>',
+    sampledAt ? `<span>云端定时榜单更新于 <time datetime="${esc(at)}">${esc(localDate(at))}</time></span>` :
+      `<span>${radarRead ? '正在读取云端定时榜单…' : '云端定时榜单暂未读取'}</span>`,
     late ? '<strong class="radar-stale">更新延迟 · 显示上次结果</strong>' : '',
     data?.status === 'partial' ? '<strong class="radar-stale">部分来源待核对</strong>' : '',
   ].filter(Boolean).join('');
@@ -919,12 +1065,14 @@ function normalizeRadarItem(raw, at, growthEnabled) {
   if (!raw || typeof raw.id !== 'string' || !/^[-.a-z\d_:%]{1,300}$/i.test(raw.id) ||
       typeof raw.name !== 'string' || !raw.name.trim()) return null;
   const entry = githubEntry(raw.sourceUrl);
-  if (!entry || !/^(?:[^/]+\/)*SKILL\.md$/i.test(entry.path)) return null;
+  const path = entry && radarFilePath(raw,entry);
+  if (!entry?.path || !/^(?:[^/]+\/)*SKILL\.md$/i.test(path)) return null;
   if (!Number.isSafeInteger(raw.stars) || raw.stars < 0) return null;
   const known = radarMatch(raw, entry);
   const p = known ? {category:known.categoryV2, subcategory:known.subcategoryV2, suiteId:known.suiteId, suiteName:known.suiteName, ecosystem:known.ecosystem}
     : predictSkillMeta(raw.name, typeof raw.summaryClean === 'string' ? raw.summaryClean : '', raw.sourceUrl);
-  const category = RAW_DATA.categories.includes(raw.categoryV2) ? raw.categoryV2 : RAW_DATA.categories.includes(p.category) ? p.category : '待分类';
+  const category = /^(?:last30days|vite|setup-ts-deep-modules)$/i.test(raw.name) ? predictSkillMeta(raw.name,'').category :
+    RAW_DATA.categories.includes(raw.categoryV2) ? raw.categoryV2 : RAW_DATA.categories.includes(p.category) ? p.category : '其他用途';
   const subcategories = SUBCATEGORIES[category] || [];
   const subcategory = subcategories.includes(raw.subcategoryV2) ? raw.subcategoryV2 : subcategories.includes(p.subcategory) ? p.subcategory : '';
   const baseNote = PRIORITY_SKILL_NOTES[raw.id] || PRIORITY_SKILL_NOTES[known?.id];
@@ -955,12 +1103,13 @@ function normalizeRadarItem(raw, at, growthEnabled) {
     variantCount: known?.variantCount || 1,
     variants: known?.variants || [],
     sourceUrl: raw.sourceUrl,
-    entryPath: entry.path,
+    entryPath: path,
     tags: known?.tags || ['GitHub 采集'],
     stars: raw.stars,
     _starSampledAt: usableSample(raw.starsSampledAt) ? raw.starsSampledAt : at,
     _radarVisible: true,
     _radarSampledAt: at,
+    firstDiscoveredAt: usableSample(raw.firstDiscoveredAt) && usableSample(raw.firstDiscoveredAt) <= usableSample(at) ? raw.firstDiscoveredAt : null,
     _liveDelta: true,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt.slice(0, 10) : '',
     verifiedAt: usableSample(raw.verifiedAt) ? raw.verifiedAt : '',
@@ -978,24 +1127,47 @@ function normalizeRadarItem(raw, at, growthEnabled) {
   };
 }
 
-let githubCollecting = false, manualStartedAt = 0, manualRadarNotice = '';
+let githubCollecting = false, manualStartedAt = 0, manualRadarNotice = '', manualRadarUrl = '';
+const githubSearches = new Map();
+let githubSearchRequest = null;
+
+let githubPickerRequests = 0;
+
+function githubFailureText(error) {
+  const message = /[\u3400-\u9fff]/.test(error?.message || '') ? error.message : '暂时连不上 GitHub，请稍后重试。';
+  const retryAt = Number(error?.retryAt);
+  if (!Number.isFinite(retryAt) || retryAt <= Date.now()) return message;
+  const seconds = Math.ceil((retryAt-Date.now())/1000);
+  return message + ' 预计约 ' + (seconds < 60 ? `${seconds} 秒` : `${Math.ceil(seconds/60)} 分钟`) + '后恢复。';
+}
+
+function githubExternalLink(url, label) {
+  try {
+    const target = new URL(url);
+    if (target.origin !== 'https://github.com' || target.username || target.password) return '';
+    return `<a class="btn btn-ghost btn-xs" href="${esc(target.href)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`;
+  } catch { return ''; }
+}
 
 function manualRadarItems() {
   return (userState.liveCrawled || []).filter(card => usableSample(card._liveManualAt));
 }
 
-function referencedRadarIds() {
+function referencedRadarIds(state = userState) {
   return new Set([
-    ...userState.savedIds,
-    ...userState.collections.flatMap(collection => collection.items.map(item => item.id)),
-    ...(userState.workflows || []).flatMap(workflow => workflow.stages.flatMap(step => step.skillIds)),
-    ...Object.keys(userState.notes || {}),
-    ...Object.keys(userState.manualOverrides || {}),
+    ...state.savedIds,
+    ...state.collections.flatMap(collection=>collection.items.map(item=>item.id)),
+    ...state.workflows.flatMap(w=>{
+      const steps = w?.stages || w?.steps;
+      return (Array.isArray(steps) ? steps.flatMap(step=>step?.skillIds || [step?.skillId]) : []).concat(w?.skillIds || []);
+    }),
+    ...Object.keys(state.notes), ...Object.keys(state.manualOverrides)
   ]);
 }
 
 async function collectGithubNow() {
   if (githubCollecting) return;
+  if (githubPickerRequests) { toast('GitHub 搜索正在进行，结束后可查找新 Skill。'); return; }
   if (!githubLiveClient) {
     toast('采集功能暂时无法读取，请重开页面再试。');
     return;
@@ -1004,12 +1176,15 @@ async function collectGithubNow() {
   githubCollecting = true;
   ui.radarManualOpen = true;
   manualRadarNotice = '';
+  manualRadarUrl = '';
   render();
   try {
-    if (Date.now() - previousAt >= 120000) manualStartedAt = Date.now();
-    const data = await githubLiveClient.collect(previousAt);
+    const data = await githubLiveClient.collect(previousAt,{catalog:allSkills()});
+    if (!data.retryAt) manualStartedAt = Date.now();
     if (!data.cards.length) {
-      manualRadarNotice = data.partial ? '这次未读到可核对的 Skill。已保留上次结果。' : '本次没有找到可核对的 Skill。已保留上次结果。';
+      manualRadarNotice = data.retryAt ? githubFailureText({message:data.warning || 'GitHub 本次限制了采集请求。',retryAt:data.retryAt}) + ' 已保留上次结果。' :
+        data.partial ? (data.warning || '部分仓库未能读取。') + ' 已保留上次结果。' : '本轮没有可核对的新路径，已保留上次结果。';
+      manualRadarUrl = data.webUrl || githubLiveClient.discoveryWebUrl?.();
       return;
     }
     const prior = new Map((userState.liveCrawled || []).map(card=>[card.id, card]));
@@ -1028,23 +1203,56 @@ async function collectGithubNow() {
     const found = selected.size;
     rememberStars(data.cards.map(card=>[githubEntry(card.sourceUrl)?.repo || '', card.stars, data.sampledAt]));
     const retained = referencedRadarIds();
+    let historyCount = found;
     for (const card of prior.values()) {
       if (selected.has(card.id)) continue;
-      if (card._radarVisible || retained.has(card.id) || (data.partial && card._liveManualAt)) {
-        selected.set(card.id, {...card, _manualCandidate:isManualRadarCandidate(card) || undefined,
-          _liveManualAt:data.partial ? card._liveManualAt : undefined});
+      if (card._radarVisible || retained.has(card.id) || (card._liveManualAt && historyCount < 48)) {
+        selected.set(card.id,card);
+        if (card._liveManualAt) historyCount++;
       }
     }
     userState.liveCrawled = [...selected.values()];
     const saved = saveUserState();
     manualRadarNotice = (data.partial ? '部分来源暂时不可读 · ' : '') +
-      '本次找到 ' + found + ' 个 Skill' + (saved === false ? ' · 浏览器未能保存结果' : '');
+      '本次核对到 ' + found + ' 个新 Skill' + (saved === false ? ' · 浏览器未能保存结果' : '');
+    if (data.retryAt) manualRadarNotice += ' ' + githubFailureText({message:data.warning || 'GitHub 限制了余下请求。',retryAt:data.retryAt});
+    if (data.partial) manualRadarUrl = data.webUrl || githubLiveClient.discoveryWebUrl?.();
   } catch (error) {
-    manualRadarNotice = /[\u3400-\u9fff]/.test(error?.message || '') ? error.message : 'GitHub 暂时无法读取。已保留上次结果。';
+    manualRadarNotice = githubFailureText(error) + ' 已保留上次结果。';
+    manualRadarUrl = error?.webUrl || githubLiveClient.discoveryWebUrl?.();
   } finally {
     githubCollecting = false;
     if (ui.view === 'explore') render();
   }
+}
+
+function applyRadarSnapshot(data) {
+  if (!Array.isArray(data?.items) || !usableSample(data.sampledAt)) throw Error('榜单数据暂时不可用');
+  const verified = new Map();
+  const seenEntry = new Set(); // one per file
+  for (const raw of data.items) {
+    const skill = normalizeRadarItem(raw, data.sampledAt, data.risingAvailable === true);
+    if (!skill || verified.has(skill.id) || seenEntry.has(radarEntryKey(skill))) continue;
+    seenEntry.add(radarEntryKey(skill));
+    verified.set(skill.id, skill);
+  }
+  if (data.items.length && !verified.size) throw new Error('没有可核对的采集结果，保留原榜单。');
+  const previous = userState.liveCrawled || [];
+  const previousTime = Math.max(0, ...previous.filter(s => s._radarVisible).map(s => usableSample(s._radarSampledAt)));
+  if (usableSample(data.sampledAt) < previousTime) throw new Error('服务只返回了较旧的快照，保留当前榜单。');
+  if (!verified.size && radarActiveItems().length) throw new Error('本次没有符合条件的新增项目，保留上次榜单。');
+
+  const retained = referencedRadarIds();
+  for (const card of previous) {
+    const replacement = verified.get(card.id);
+    if (replacement && card._liveManualAt) replacement._liveManualAt = card._liveManualAt;
+  }
+  // Keep entries referenced by the library and those from an explicit collection.
+  const kept = previous.filter(card => (retained.has(card.id) || card._liveManualAt) && !verified.has(card.id))
+    .map(card => ({...card, _radarVisible:false}));
+  userState.liveCrawled = [...verified.values(), ...kept];
+  radarSnapshot = data;
+  return verified;
 }
 
 async function fetchLiveGithubRadar(silent = false) {
@@ -1065,31 +1273,9 @@ async function fetchLiveGithubRadar(silent = false) {
       }
       return;
     }
-    const verified = new Map();
-    const seenEntry = new Set();
-    for (const raw of data.items) {
-      const skill = normalizeRadarItem(raw, data.sampledAt, data.risingAvailable === true);
-      if (!skill || verified.has(skill.id) || seenEntry.has(radarEntryKey(skill))) continue;
-      seenEntry.add(radarEntryKey(skill));
-      verified.set(skill.id, skill);
-    }
-    if (data.items.length && !verified.size) throw new Error('没有可核对的采集结果，保留原榜单。');
-    const previous = userState.liveCrawled || [];
-    const previousTime = Math.max(0, ...previous.filter(s => s._radarVisible).map(s => usableSample(s._radarSampledAt)));
-    if (usableSample(data.sampledAt) < previousTime) throw new Error('服务只返回了较旧的快照，保留当前榜单。');
-    if (!verified.size && radarActiveItems().length) throw new Error('本次没有符合条件的新增项目，保留上次榜单。');
-
-    const retained = referencedRadarIds();
-    for (const card of previous) {
-      const replacement = verified.get(card.id);
-      if (replacement && card._liveManualAt) replacement._liveManualAt = card._liveManualAt;
-    }
-    // Keep entries referenced by the library and those from an explicit collection.
-    const kept = previous.filter(card => (retained.has(card.id) || card._liveManualAt) && !verified.has(card.id))
-      .map(card => ({...card, _radarVisible:false}));
-    userState.liveCrawled = [...verified.values(), ...kept];
-    radarSnapshot = data;
-    const saved = saveUserState();
+    const verified = applyRadarSnapshot(data);
+    let saved = true;
+    try { localStorage.setItem(RADAR_CACHE, JSON.stringify(data)); } catch { saved = false; }
     ui.radarNotice = saved === false ? '榜单已读取，本页未写入本地存档。' : '';
     renderNeeded = true;
     if (!silent) toast(ui.radarNotice || '已刷新共享榜单 · ' + verified.size + ' 项');
@@ -1100,6 +1286,7 @@ async function fetchLiveGithubRadar(silent = false) {
     if (!silent) toast(msg);
   } finally {
     ui.crawling = false;
+    updateRadarClock();
     if (renderNeeded && ui.view === 'explore') render();
   }
 }
@@ -1112,8 +1299,8 @@ function renderSidebar(full) {
 
   const activeView = ui.view === 'suites' ? ui.suiteBack : ui.view;
   const discoverItems = [
-    ['explore', ICONS.compass, '发现 Skill', full.filter(skill => !skill._private && safeWebUrl(skill.sourceUrl)).length],
-    ['workshop', ICONS.layers, '工作流工坊', ScoutWorkshop.count()]
+    ['explore', ICONS.compass, '发现 Skill', full.filter(skill => !skill._private && !skill._githubUnverified && safeWebUrl(skill.sourceUrl)).length],
+    ['workshop', ICONS.layers, '工作流工坊', workshopReady ? ScoutWorkshop.count() : (userState.workflows.length + (globalThis.ScoutWorkflowPresets?.length || 0))]
   ];
   document.getElementById('nav-discover').innerHTML = discoverItems.map(([key, icon, label, count]) =>
     `<button class="nav-item ${activeView === key ? 'active' : ''}" data-view="${key}" ${activeView === key ? 'aria-current="page"' : ''}>
@@ -1151,7 +1338,7 @@ function uniqueRadarRepos(items) {
 }
 
 function rankableRadarSkill(card) {
-  return !card._private && (globalThis.ScoutLiveGithub?.allowedText(card.name, card.titleZh, card.summaryClean) ?? true);
+  return !card._private && !card._githubUnverified && (globalThis.ScoutLiveGithub?.allowedText(card.name, card.titleZh, card.summaryClean) ?? true);
 }
 
 function isManualRadarCandidate(card) {
@@ -1177,6 +1364,16 @@ function radarHighStarItems(full) {
   return Array.from(byRepo.values(), ([card, ...related], index)=>({card, rank:index + 1, related}));
 }
 
+function discoveryPicks(tab) {
+  const fresh = tab === 'fresh';
+  const candidates = radarActiveItems().filter(card=>rankableRadarSkill(card) &&
+    (fresh ? usableSample(card.firstDiscoveredAt) > 0 :
+      card.stars <= 500 && card.verifiedAt && skillPromptText(card) && !skillCardIO(card).estimated));
+  candidates.sort((a,b)=>fresh ? usableSample(b.firstDiscoveredAt)-usableSample(a.firstDiscoveredAt) :
+    Number(b.qualityTier==='practical')-Number(a.qualityTier==='practical') || b.stars-a.stars);
+  return (fresh ? candidates : uniqueRadarRepos(candidates)).map(card=>({card,discovered:fresh ? card.firstDiscoveredAt : null}));
+}
+
 function risingRadarRows() {
   const now = Date.now();
   const rows = radarActiveItems().filter(rankableRadarSkill).flatMap(card => {
@@ -1197,11 +1394,14 @@ function risingRadarRows() {
 }
 
 function renderDiscoveryNavigation() {
-  const tabs = [['all','全部 Skill'],['rising','近期涨星'],['top','GitHub 高星']];
+  const tabs = [['all','发现推荐'],['rising','近期涨星'],['fresh','最新发现'],['niche','小众精选'],['top','GitHub 高星']];
   const manual = manualRadarItems().filter(rankableRadarSkill);
   const lastManualAt = manual.map(card=>card._liveManualAt).sort().at(-1);
-  const manualCards = ui.radarManualOpen ? uniqueRadarRepos([...manual].sort((a,b)=>getEffectiveStars(b) - getEffectiveStars(a))).slice(0,48) : [];
-  const title = ui.radarTab === 'rising' ? '按实测涨星速度排列，近一天数据优先。' :
+  const manualCards = ui.radarManualOpen ? interleaveDiscoveryRepositories(manual.sort((a,b)=>
+    usableSample(b._liveManualAt) - usableSample(a._liveManualAt) || getEffectiveStars(b) - getEffectiveStars(a))) : [];
+  const title = ui.radarTab === 'fresh' ? '按首次核对到这个 Skill 的时间排序。缺少首次记录的旧文件不参与。' :
+    ui.radarTab === 'niche' ? '500 星以内、有使用说明和具体示例的项目，每个仓库选一项。' :
+    ui.radarTab === 'rising' ? '按实测涨星速度排列，近一天数据优先。' :
     ui.radarTab === 'top' ? '按仓库累计星数排列，每个仓库只展示一个 Skill。' : '';
   const nav = document.getElementById('discovery-nav');
   const focused = nav.contains(document.activeElement) ? document.activeElement : null;
@@ -1224,9 +1424,10 @@ function renderDiscoveryNavigation() {
     ${ui.radarNotice ? `<p class="discovery-feedback" role="status">${esc(ui.radarNotice)}</p>` : ''}
     <section id="discovery-manual" aria-label="手动发现记录" ${ui.radarManualOpen ? '' : 'hidden'}>
       ${ui.radarManualOpen ? `<div class="discovery-manual-status" role="status">
-        <strong>手动发现 · 候选</strong>
+        <strong>本机实时发现 · 候选</strong>
         ${lastManualAt ? `<span>上次取得结果 ${esc(localDate(lastManualAt))}</span>` : ''}
-        <span>${esc(githubCollecting ? '正在核对 GitHub 项目…' : manualRadarNotice || (manualCards.length ? '已定位 Skill 文件，用途和使用条件仍需核实。' : '暂无手动结果。'))}</span>
+        <span>${esc(githubCollecting ? '正在核对 GitHub 项目…' : manualRadarNotice || (manualCards.length ? '已定位 Skill 文件，可打开原文确认用途。' : '暂无手动结果。'))}</span>
+        ${!githubCollecting ? githubExternalLink(manualRadarUrl,'去 GitHub 网页直接查看该搜索结果') : ''}
       </div>
       ${manualCards.length ? `<div class="grid">${manualCards.map(card => renderSkillCard(card,{discovery:true})).join('')}</div>` : ''}` : ''}
     </section>`;
@@ -1353,7 +1554,19 @@ function filterDiscovery(skills, ranking = false) {
     (ranking || showAll || ui.trust || ['verified','community','github'].includes(skill.trustTier)) &&
     (!ui.category || skill.categoryV2 === ui.category) && (!ui.trust || skill.trustTier === ui.trust)
   );
-  const pool = ui.query ? ScoutSearch.rank(source, ui.query) : source;
+  let pool = ui.query ? ScoutSearch.rank(source, ui.query) : source;
+  // For an end-to-end brief, show the tools in the proposed recipe ahead of
+  // incidental matches such as a game character in a short film brief.
+  const plan = ui.query && !ranking && workshopReady && suggestPlan(ui.query);
+  if (plan?.id === 'wf_video' && ui.sort==='recommend') {
+    const base = ScoutWorkflowPresets.find(t=>t.id===plan.id);
+    if (base) {
+      const recipe = plan.hasScript ? ScoutWorkflowRecipes.fromScript(base) : base;
+      const ids = recipe.stages.flatMap(s=>s.skillIds);
+      const preferred = ids.map(id=>source.find(s=>s.id===id)).filter(Boolean);
+      pool = [...preferred,...pool.filter(s=>!ids.includes(s.id) && s.categoryV2!=='游戏与3D创作')];
+    }
+  }
   const industryMatch = (skill, item) => !item || item.names.includes(skill.name);
   const purposeMatch = (skill, item) => !item || item.steps.some(part => matchesDiscoveryStep(skill, part));
   const commonPurposeIds = ['frontend', 'office', 'video', 'game', 'content', 'agent'];
@@ -1483,12 +1696,64 @@ function loadSearchDescriptions() {
   document.head.append(script);
 }
 
+// All goal matching runs locally. The draft is saved only after the user opts in.
+function suggestPlan(query) {
+  const text = query.replace(/\s/g,'').toLowerCase();
+  if (!text || /https?:|不想做|不需要工作流|只要|只需要|只想|不要做/.test(text)) return null;
+  let id, result, prepare;
+  if (/漫剧|短剧|成片|出片|做.{0,6}短视频|剧本.{0,10}视频/.test(text) &&
+      (!/剪口误|去停顿|加字幕|只做分镜|反推/.test(text) && (!/分镜|剧本创作/.test(text) || /成片|出片|流程/.test(text)))) {
+    id='wf_video'; result='带旁白和字幕的视频';
+    prepare='需提供原视频，或用视频工具生成镜头。配音和视频服务可能收费。';
+  } else if (/路演|可编辑.*ppt|ppt.*能改|做.*ppt|大纲.*幻灯片|汇报.*ppt/.test(text) && !/美化|改现有|转pdf|重排/.test(text)) {
+    id='wf_office'; result='可编辑的 PPTX';
+    prepare='请准备提案大纲和真实数据，使用支持导出演示文稿的工具。';
+  } else if (/(做|建|开发|设计|上线|改版|重做).*(网站|官网|网页|落地页)|前端美化|网页设计/.test(text) && !/游戏|抓取|爬虫/.test(text)) {
+    id='wf_web'; result='网页源码和测试记录';
+    prepare='请准备页面文案和视觉参考，交付前需在浏览器中实测。';
+  } else if (/虚幻引擎|ue5|3d游戏|游戏原型/.test(text) && !/unity|godot|网页|关卡|玩法策划/.test(text)) {
+    id='wf_game'; result='UE5 可试玩原型和复测记录';
+    prepare='这套方案使用 UE5，需准备项目环境和可用的模型素材。';
+  } else return null;
+  const hasScript = id === 'wf_video' && /(?:有|已有|提供|现成|写好|用|给你)(?:了|一份|现成的?|个|的)?剧本|剧本(?:已|写好|现成)/.test(text) &&
+    !/(?:没|还没|尚未|暂时没)(?:有|写好)?剧本/.test(text);
+  return {id,result,prepare,hasScript};
+}
+
+function renderGoalPlan(skills) {
+  const host = document.getElementById('goal-plan');
+  const plan = ui.view==='explore' && ui.radarTab==='all' && workshopReady && suggestPlan(ui.query);
+  const base = plan && ScoutWorkflowPresets.find(item=>item.id===plan.id);
+  host.hidden = !base;
+  if (!base) { host.replaceChildren(); return; }
+  const template = plan.hasScript ? ScoutWorkflowRecipes.fromScript(base) : base;
+  const cards = new Map([...skills,...ScoutWorkflowManual].map(row=>[row.id,row]));
+  const isOpen = host.querySelector('details')?.open && host.dataset.goal===ui.query;
+  host.dataset.goal = ui.query;
+  host.innerHTML = '<div class="goal-line"><strong>' +
+    (plan.hasScript ? '从现有剧本开始' : '推荐方案') + ' · ' + esc(plan.result) + '</strong>' +
+    '<button id="build-goal" type="button" class="btn btn-primary btn-sm">生成工作流</button></div>' +
+    '<details' + (isOpen ? ' open' : '') + '><summary>查看 ' + template.stages.length + ' 步和所需工具</summary><ol>' +
+    template.stages.map(step=>'<li><b>' + esc(step.title)+'</b><span>' + step.skillIds.map(id=>{
+      const card = cards.get(id);
+      return esc(card?.manual ? card.name : card?.name || id);
+    }).join(' ＋ ') + '</span></li>').join('') +
+    '</ol><p>' + esc(plan.prepare) + ' 生成后可修改并复制给 AI，本站不会自动调用外部工具。</p></details>';
+  host.querySelector('button').onclick = () => {
+    const id = ScoutWorkshop.createFromGoal(plan.id,ui.query,{hasScript:plan.hasScript});
+    if (id) openWorkflow(id);
+  };
+}
+
 function render(skipStarRefresh = false) {
+  document.getElementById('task-hint')?.remove();
   discoveryDetails.clear();
   if (ui.query) loadSearchDescriptions();
   if (!skipStarRefresh) scheduleStars();
   const full = allSkills();
   renderSidebar(full);
+  document.body.toggleAttribute('data-searching',ui.view === 'explore' && !!ui.query);
+  renderGoalPlan(full);
 
   const title = document.getElementById('view-title');
   const filterRegion = document.getElementById('filter-region');
@@ -1500,9 +1765,11 @@ function render(skipStarRefresh = false) {
   document.body.toggleAttribute('data-workshop', isWorkshop);
   document.getElementById('discovery-backdrop').hidden = !isDiscovery;
   discoveryNav.hidden = !isDiscovery;
+  document.getElementById('github-settings').hidden = !isDiscovery || !githubLiveClient;
+  if (!isDiscovery || ui.radarTab !== 'all') renderGithubSearch();
   const suite = ui.view === 'suites' ? RAW_DATA.suites[ui.suiteFocus] : null;
   const dedicated = {
-    workshop: ['工作流工坊', () => ScoutWorkshop.render(document.getElementById('content-host'))],
+    workshop: ['工作流工坊', renderWorkshopView],
     suites: ['系列工具', renderSuitesGallery],
     analytics: ['分类与重复项', renderAnalytics]
   };
@@ -1558,6 +1825,7 @@ function render(skipStarRefresh = false) {
     bannerHost.innerHTML = `<div class="library-storage">
       <p>个人库保存在此浏览器，换设备可导出后导入。</p>
       <div class="banner-actions">
+        ${!userState.savedIds.length ? '<button class="btn btn-secondary btn-xs" id="btn-starter">加入推荐起步包</button>' : ''}
         <button class="btn btn-secondary btn-xs" id="btn-export">导出备份</button>
         <button class="btn btn-secondary btn-xs" id="btn-import">导入文件</button>
       </div>
@@ -1606,7 +1874,7 @@ function render(skipStarRefresh = false) {
 
   let filtered;
   const rankingRows = ui.radarTab === 'rising' && isRanking ? risingRadarRows() :
-    isRanking ? radarHighStarItems(scoped) : [];
+    isRanking ? (ui.radarTab==='top' ? radarHighStarItems(scoped) : discoveryPicks(ui.radarTab)) : [];
   for (const row of rankingRows) discoveryDetails.set(row.card.id, row);
   if (isDiscovery) {
     renderDiscoveryNavigation();
@@ -1652,12 +1920,19 @@ function render(skipStarRefresh = false) {
   renderSearchMatches(full, isDiscovery && !isRanking ? ui.query : '');
   const host = document.getElementById('content-host');
   const entries = isDiscovery && !isRanking ? discoveryEntries(filtered) : filtered;
+  const separate = isDiscovery && ui.query && !isRanking && !ui.trust && ui.sort==='recommend' && !ui.batchMode;
+  const candidates = separate ? entries.filter(card=>!card.series && !skillPromptText(card)) : [];
+  const deferred = new Set(candidates);
+  const complete = candidates.length ? entries.filter(card=>!deferred.has(card)) : entries;
+  // A direct name or URL match must stay visible even if its evidence is incomplete.
+  const split = complete.length && candidates.length && !deferred.has(entries[0]);
+  const display = split ? complete : entries;
   if (isDiscovery) {
     const count = document.getElementById('discovery-count');
     const total = filtered.length.toLocaleString('zh-CN');
-    const resultText = entries.length === filtered.length
+    const resultText = (ui.query && !isRanking ? '本地匹配 · ' : '') + (entries.length === filtered.length
       ? `${total} 个 Skill`
-      : `${total} 个 Skill · 合并后 ${entries.length.toLocaleString('zh-CN')} 项`;
+      : `${total} 个 Skill · 合并后 ${entries.length.toLocaleString('zh-CN')} 项`);
     const scopeText = !isRanking && !ui.query && ui.discoveryScope !== 'all' && !ui.trust ? '精选与 GitHub 已定位 · ' : '';
     if (count.textContent !== scopeText + resultText) count.textContent = scopeText + resultText;
     document.getElementById('btn-discovery-reset').hidden =
@@ -1665,13 +1940,32 @@ function render(skipStarRefresh = false) {
     const batchButton = document.getElementById('btn-discovery-batch');
     batchButton.setAttribute('aria-pressed', ui.batchMode);
     batchButton.textContent = ui.batchMode ? '退出批量管理' : '批量管理';
+    if (!isRanking) {
+      renderGithubSearch(filtered.length);
+      const task = ui.query && ScoutSearch.taskId(ui.query);
+      const hints = {
+        'pdf-to-sheet':'分两步完成，先从 PDF 提取表格，再由 Excel 工具生成工作簿。',
+        'game-design':'优先找写玩法规则和胜负条件的工具。', 'level-design':'优先找能安排关卡路线、检查卡关的工具。',
+        'web-game':'优先找能在浏览器里试玩的游戏工具。',
+        'video-storyboard':'优先找能把剧本拆成镜头的工具。',
+        'video-cleanup':'优先找会处理口误和停顿的工具。', 'video-captions':'优先找能对齐时间并生成字幕的工具。',
+        'editable-slides':'优先找能交付可编辑演示文稿的工具。', 'natural-writing':'优先找能保留原意、去掉套话的中文改稿工具。'
+      };
+      if (filtered.length && hints[task] && ui.sort==='recommend') {
+        const note = document.createElement('p');
+        note.className = 'match-note';
+        note.id = 'task-hint';
+        note.textContent = hints[task];
+        document.getElementById('github-search-entry').after(note);
+      }
+    }
   }
   if (!filtered.length) {
     const hasOtherMatches = isDiscovery && !isRanking && ui.query &&
       (ui.industry || ui.purpose || ui.step || ui.category || ui.trust || ui.discoveryScope === 'curated' || ui.searchDirection) &&
       ScoutSearch.rank(scoped, ui.query).length;
     const empty = isRanking && !rankingRows.length
-      ? (ui.radarTab === 'rising' ? '暂无达到涨星标准的 Skill' : '暂无可核对星数的 Skill')
+      ? (ui.radarTab==='fresh' ? '本期还没有带首次发现记录的新 Skill' : ui.radarTab==='niche' ? '本期没有符合条件的小众项目' : ui.radarTab === 'rising' ? '暂无达到涨星标准的 Skill' : '暂无可核对星数的 Skill')
       : hasOtherMatches ? '当前筛选无匹配' : '没有匹配的 Skill';
     const needsDirection = isDiscovery && !isRanking && !hasOtherMatches && ScoutSearch.needsClarification(ui.query);
     const clarifyChoices = needsDirection ? [['文档','整理文档'],['表格','处理表格'],['视频','制作视频'],['设计','做设计'],['自动化','做自动化']]
@@ -1689,11 +1983,11 @@ function render(skipStarRefresh = false) {
     return;
   }
 
-  if (isDiscovery) for (const entry of entries) {
+  if (isDiscovery) for (const entry of entries) { // Includes alternate sources of a folded series.
     if (entry._searchRelated) discoveryDetails.set(entry.id, {related:entry._searchRelated, label:'同系列也匹配'});
   }
-  const visible = entries.slice(0, ui.pageLimit);
-  const remaining = entries.length - visible.length;
+  const visible = display.slice(0, ui.pageLimit);
+  const remaining = display.length - visible.length;
   host.innerHTML = '';
 
   if (ui.layout === 'list') {
@@ -1711,7 +2005,7 @@ function render(skipStarRefresh = false) {
         <div class="list-ops">
           <button class="star-btn ${saved ? 'saved' : ''}" data-save="${esc(s.id)}" aria-label="${saved ? '取消收藏' : '收藏'}" aria-pressed="${saved}">${saved ? ICONS.bookmarkFill : ICONS.bookmark}</button>
           <button class="btn btn-ghost btn-xs" data-open-inspector="${esc(s.id)}">查看详情</button>
-          <button class="btn btn-xs ${isDiscovery ? 'discovery-card-copy' : 'btn-ghost'}" data-copy-prompt="${esc(s.id)}">复制给 AI</button>
+          <button class="btn btn-xs ${isDiscovery ? 'discovery-card-copy' : 'btn-ghost'}" data-copy-prompt="${esc(s.id)}">${skillPromptText(s) ? '复制给 AI' : '复制核对说明'}</button>
           <button class="btn btn-ghost btn-xs" data-quick-workflow="${esc(s.id)}">＋ 工作流</button>
           ${skillSourceLink(s)}
         </div>
@@ -1724,6 +2018,27 @@ function render(skipStarRefresh = false) {
 
   if (remaining > 0) {
     host.insertAdjacentHTML('beforeend', `<div class="load-more-wrap"><button class="btn btn-secondary" id="btn-load-more">加载更多（剩余 ${remaining} 项）</button></div>`);
+  }
+  if (split) {
+    const more = document.createElement('details');
+    more.className = 'unverified-group';
+    more.innerHTML = '<summary>另有 ' + candidates.length + ' 个候选，使用说明待核实</summary>' +
+      '<p class="match-note">这些项目还缺少具体示例，使用前请先核对原文。</p><div class="grid"></div>';
+    let index = 0;
+    const button = document.createElement('button');
+    button.className = 'btn btn-secondary btn-sm';
+    button.textContent = '查看更多候选';
+    function append() {
+      const batch = candidates.slice(index,index+FIRST_PAGE_SIZE);
+      index += batch.length;
+      more.querySelector('.grid').insertAdjacentHTML('beforeend',batch.map(card=>renderSkillCard(card,{discovery:true})).join(''));
+      button.hidden = index>=candidates.length;
+      scheduleStars();
+    }
+    button.onclick = append;
+    more.append(button);
+    more.ontoggle = () => { if (more.open && !index) append(); };
+    host.append(more);
   }
   updateBatchBar();
 }
@@ -1825,7 +2140,7 @@ function openInspector(id) {
         ${renderSkillTags(s)}
         ${renderSkillPrompt(s)}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
-          <button class="btn btn-primary btn-sm" data-copy-prompt="${esc(s.id)}">复制给 AI</button>
+          <button class="btn btn-primary btn-sm" data-copy-prompt="${esc(s.id)}">${skillPromptText(s) ? '复制给 AI' : '复制核对说明'}</button>
           <button class="btn btn-secondary btn-sm" id="btn-drawer-star" aria-pressed="${saved}">${saved ? ICONS.bookmarkFill : ICONS.bookmark} ${saved ? '已在个人库' : '收入个人库'}</button>
           <button class="btn btn-secondary btn-sm" id="btn-drawer-workflow">${ICONS.layers} 加入工作流</button>
           ${safeWebUrl(s.sourceUrl) ? `<a class="btn btn-secondary btn-sm" href="${esc(s.sourceUrl)}" target="_blank" rel="noopener">${githubEntry(s.sourceUrl) ? 'GitHub' : '来源'} ↗</a>` : ''}
@@ -1885,33 +2200,52 @@ function openInspector(id) {
   };
   drawer.querySelectorAll('[data-drawer-col]').forEach(btn => {
     btn.onclick = () => {
-      const col = userState.collections.find(c => c.id === btn.dataset.drawerCol); if (!col) return;
-      if (col.items.some(x => x.id === s.id)) { col.items = col.items.filter(x => x.id !== s.id); toast(`已从「${col.name}」移出`); }
-      else { col.items.push({ kind: s._private ? 'private' : 'catalog', id: s.id }); toast(`已加入「${col.name}」`); }
-      saveUserState(); render(); openInspector(s.id);
+      let message;
+      if (!commitPersonal(state=>{
+        const col = state.collections.find(c => c.id === btn.dataset.drawerCol);
+        if (!col) return false;
+        if (col.items.some(x=>x.id===s.id)) {
+          col.items = col.items.filter(x=>x.id!==s.id);
+          message = '已从「' + col.name + '」移出';
+        } else {
+          col.items.push({kind:s._private ? 'private' : 'catalog',id:s.id});
+          message = '已加入「' + col.name + '」';
+        }
+      })) return;
+      render(); openInspector(s.id); toast(message);
     };
   });
   drawer.querySelector('#drawer-note').oninput = e => {
     const val = e.target.value.trim();
+    const previous = userState.notes;
+    userState.notes = {...previous};
     if (val) userState.notes[s.id] = val; else delete userState.notes[s.id];
-    saveUserState();
+    const saved = saveUserState();
+    if (!saved) userState.notes = previous;
+    e.target.setAttribute('aria-invalid',String(!saved));
+    e.target.title = saved ? '笔记已保存' : '未保存，请先复制这段笔记';
   };
   drawer.querySelector('#drawer-cat').onchange = e => {
     const subs = SUBCATEGORIES[e.target.value] || ['其他'];
     drawer.querySelector('#drawer-sub').innerHTML = subs.map(sc => `<option value="${esc(sc)}">${esc(sc)}</option>`).join('');
   };
   drawer.querySelector('#btn-drawer-save-cat').onclick = () => {
-    userState.manualOverrides[s.id] = { category: drawer.querySelector('#drawer-cat').value, subcategory: drawer.querySelector('#drawer-sub').value };
-    saveUserState(); render(); openInspector(s.id); toast('已保存手动分类');
+    if (!commitPersonal(state=>{ state.manualOverrides[s.id] = { category: drawer.querySelector('#drawer-cat').value, subcategory: drawer.querySelector('#drawer-sub').value }; })) return;
+    render(); openInspector(s.id); toast('已保存手动分类');
   };
   const resetBtn = drawer.querySelector('#btn-drawer-reset-cat');
-  if (resetBtn) resetBtn.onclick = () => { delete userState.manualOverrides[s.id]; saveUserState(); render(); openInspector(s.id); toast('已恢复自动分类'); };
+  if (resetBtn) resetBtn.onclick = () => { if (!commitPersonal(state=>{delete state.manualOverrides[s.id];})) return; render(); openInspector(s.id); toast('已恢复自动分类'); };
   const delBtn = drawer.querySelector('#btn-drawer-del-priv');
   if (delBtn) delBtn.onclick = () => {
     if (!confirm(`确定删除「${s.name}」吗？`)) return;
-    userState.privateSkills = userState.privateSkills.filter(x => x.id !== s.id);
-    userState.collections.forEach(c => { c.items = c.items.filter(x => x.id !== s.id); });
-    saveUserState(); closeInspector(); render(); toast('已删除');
+    if (!commitPersonal(state=>{
+      state.privateSkills = state.privateSkills.filter(x=>x.id!==s.id);
+      state.collections.forEach(c=>{ c.items = c.items.filter(x=>x.id!==s.id); });
+      state.savedIds = state.savedIds.filter(id=>id!==s.id);
+      delete state.notes[s.id];
+      delete state.manualOverrides[s.id];
+    })) return;
+    closeInspector(); render(); toast('已删除');
   };
 }
 
@@ -1925,6 +2259,7 @@ function closeInspector() {
   if (inspectorTrigger?.isConnected) inspectorTrigger.focus({preventScroll:true});
   else if (ui.view === 'explore') searchInput.focus({preventScroll:true});
   inspectorTrigger = null;
+  queueMicrotask(syncPersonal);
 }
 document.getElementById('drawer-backdrop').onclick = closeInspector;
 
@@ -1989,18 +2324,10 @@ function showIngestModal(defaultMode = 'text', initialInput = '', draftId = '') 
   let imageUrl = '';
   let generation = 0;
   let activeController = null;
-  let activeWorker = null;
-  let loadingScript = null;
-
   function stopWork() {
     generation++;
     activeController?.abort();
     activeController = null;
-    if (activeWorker) {
-      const worker = activeWorker;
-      activeWorker = null;
-      Promise.resolve(worker.terminate()).catch(() => {});
-    }
     analyzed = null;
     confirmBtn.disabled = true;
     return generation;
@@ -2111,30 +2438,7 @@ function showIngestModal(defaultMode = 'text', initialInput = '', draftId = '') 
     showSelection(item, false, verified ? '已找到 SKILL.md' : '待核实 · 个人草稿');
   }
 
-  // Keep OCR in the current browser, and share one CDN load per dialog.
-  function loadTesseract() {
-    if (globalThis.Tesseract) return Promise.resolve(globalThis.Tesseract);
-    if (!loadingScript) {
-      loadingScript = new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
-        const finish = result => {
-          clearTimeout(timer);
-          if (result) resolve(result);
-          else { script.remove(); reject(new Error('OCR 引擎加载失败')); }
-        };
-        const timer = setTimeout(() => finish(null), 12000);
-        script.onload = () => finish(globalThis.Tesseract);
-        script.onerror = () => finish(null);
-        document.head.append(script);
-      }).catch(error => {
-        loadingScript = null;
-        throw error;
-      });
-    }
-    return loadingScript;
-  }
-
+  // Recognition stays in this browser. The worker and models load on demand.
   async function handleImageFile(file) {
     const run = stopWork();
     if (!file || !file.type.startsWith('image/')) return setStatus('请选择图片文件。');
@@ -2146,39 +2450,32 @@ function showIngestModal(defaultMode = 'text', initialInput = '', draftId = '') 
     caption.textContent = '点击、拖拽或粘贴可更换截图';
     setStatus('正在识别截图中的文字与链接…');
     let timer;
-    let status = 'active';
-    const recognize = async () => {
-      const T = await loadTesseract();
-      if (generation !== run || status !== 'active') return '';
-      const worker = await T.createWorker('eng+chi_sim', 1);
-      if (!modal.open || generation !== run || status !== 'active') {
-        await worker.terminate();
-        return '';
-      }
-      activeWorker = worker;
-      try {
-        const res = await worker.recognize(file);
-        return res?.data?.text || '';
-      } finally {
-        if (activeWorker === worker) {
-          activeWorker = null;
-          Promise.resolve(worker.terminate()).catch(() => {});
-        }
-      }
+    const controller = activeController = new AbortController();
+    const fallback = message => {
+      setStatus(message);
+      const row = document.createElement('form');
+      row.className = 'ocr-recovery';
+      row.innerHTML = '<input aria-label="截图上的名称或链接" placeholder="直接输入截图上的名称或链接" required><button class="btn btn-secondary" type="submit">查找</button><button class="btn btn-ghost" type="button">重试识别</button>';
+      row.onsubmit = event => { event.preventDefault(); analyzeRawText(row.querySelector('input').value); };
+      row.lastElementChild.onclick = () => handleImageFile(file);
+      resultHost.append(row);
     };
     try {
-      const text = await Promise.race([recognize(), new Promise((_, reject) => {
+      const recognize = ScoutOCR.recognize(file,{signal:controller.signal,onProgress:message=>{
+        if (modal.open && generation === run) setStatus(message);
+      }});
+      const text = await Promise.race([recognize, new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error('OCR timeout')), 45000);
       })]);
       if (!modal.open || generation !== run) return;
-      if (text.trim().length < 3) return setStatus('截图中没有清晰文字。可以换一张截图，或粘贴名称与链接。');
+      if (text.trim().length < 3) return fallback('没读出清晰文字，换张截图或直接查找。');
       await analyzeRawText(text, run);
     } catch {
       if (!modal.open || generation !== run) return;
       stopWork();
-      setStatus('截图识别超时或引擎不可用。可以重试，也可以切换到文字收录。');
+      fallback('本机识别未完成。截图已保留，可以直接查找或重试。');
     } finally {
-      status = 'finished';
+      if (activeController === controller) activeController = null;
       clearTimeout(timer);
     }
   }
@@ -2221,25 +2518,26 @@ function showIngestModal(defaultMode = 'text', initialInput = '', draftId = '') 
   confirmBtn.onclick = () => {
     if (!analyzed) return;
     const { item, matchedExisting } = analyzed;
-    if (draftId) {
-      const original = userState.privateSkills.find(s => s.id === draftId && s.ingestStatus === 'draft');
-      if (!original || item.ingestStatus !== 'source-confirmed') return;
-      Object.assign(original, { ...item, id: draftId });
-    } else if (matchedExisting) {
-      if (!isSaved(item.id)) userState.savedIds.push(item.id);
-    } else {
-      const sameSource = item.sourceUrl && userState.privateSkills.find(s => s.sourceUrl === item.sourceUrl);
-      if (!sameSource) userState.privateSkills.unshift(item);
-      else if (sameSource.ingestStatus === 'draft' && item.ingestStatus === 'source-confirmed') {
-        Object.assign(sameSource, { ...item, id: sameSource.id });
+    if (!commitPersonal(state=>{
+      if (draftId) {
+        const original = state.privateSkills.find(s => s.id === draftId && s.ingestStatus === 'draft');
+        if (!original || item.ingestStatus !== 'source-confirmed') return false;
+        Object.assign(original, { ...item, id: draftId });
+      } else if (matchedExisting) {
+        if (!isSaved(item.id)) state.savedIds.push(item.id);
+      } else {
+        const sameSource = item.sourceUrl && state.privateSkills.find(s => s.sourceUrl === item.sourceUrl);
+        if (!sameSource) state.privateSkills.unshift(item);
+        else if (sameSource.ingestStatus === 'draft' && item.ingestStatus === 'source-confirmed') {
+          Object.assign(sameSource, { ...item, id: sameSource.id });
+        }
       }
-    }
-    const persisted = saveUserState();
+    })) return;
     modal.close();
     ui.view = 'library';
     ui.libTab = 'all';
     render();
-    if (persisted !== false) toast(`${item.ingestStatus === 'draft' ? '已保存草稿' : '已收录'}「${item.titleZh || item.name}」`);
+    toast(`${item.ingestStatus === 'draft' ? '已保存草稿' : '已收录'}「${item.titleZh || item.name}」`);
   };
 
   if (initialInput) {
@@ -2260,13 +2558,15 @@ function showAddToCollectionModal(skillIds, label) {
   modal.querySelector('#btn-mass-col-ok').onclick = () => {
     const map = new Map(allSkills().map(s => [s.id, s]));
     let added = 0;
-    modal.querySelectorAll('.mass-col-cb:checked').forEach(cb => {
-      const col = userState.collections.find(c => c.id === cb.value); if (!col) return;
-      added++;
-      const existing = new Set(col.items.map(x => x.id));
-      skillIds.forEach(sid => { if (!existing.has(sid)) col.items.push({ kind: map.get(sid)?._private ? 'private' : 'catalog', id: sid }); });
-    });
-    saveUserState(); modal.close();
+    if (!commitPersonal(state=>{
+      modal.querySelectorAll('.mass-col-cb:checked').forEach(cb => {
+        const col = state.collections.find(c => c.id === cb.value); if (!col) return;
+        added++;
+        const existing = new Set(col.items.map(x => x.id));
+        skillIds.forEach(sid => { if (!existing.has(sid)) col.items.push({ kind: map.get(sid)?._private ? 'private' : 'catalog', id: sid }); });
+      });
+    })) return;
+    modal.close();
     if (ui.batchMode) { ui.selectedIds.clear(); ui.batchMode = false; }
     render(); toast(added ? `已加入 ${added} 个分组` : '未选择合集');
   };
@@ -2285,6 +2585,194 @@ function openWorkflow(id) {
   else navigateView('workshop');
 }
 
+function localGithubHit(row, full) {
+  const key = radarEntryKey(row);
+  const exact = full.find(skill => skill.id === row.id);
+  if (exact) return exact;
+  const covered = full.find(skill => skill.id === row.coveredId);
+  if (row.unverified) return covered && !radarEntryKey(covered) ? covered : null;
+  if (covered) return covered;
+  if (!key) return null;
+  const knownId = radarMatch(row,githubEntry(row.sourceUrl))?.id;
+  return full.find(skill => skill.id === knownId || radarEntryKey(skill) === key);
+}
+
+function githubHitCard(row, sampledAt) {
+  const source = githubEntry(row.sourceUrl);
+  if (!source || !isId(row.id) || typeof row.name !== 'string' || !row.name.trim()) return null;
+  if (!row.unverified) {
+    const card = normalizeRadarItem(row,sampledAt,false);
+    return card && {...card,_radarVisible:false,_starSampledAt:sampledAt,
+      ...(Array.isArray(row.inputTags) && {inputTags:row.inputTags}),
+      ...(Array.isArray(row.outputTags) && {outputTags:row.outputTags}),
+      ...(typeof row.role === 'string' && {role:row.role}),
+      ...(typeof row.estimated === 'boolean' && {estimated:row.estimated})};
+  }
+  const meta = predictSkillMeta(row.name,row.summaryClean,row.sourceUrl);
+  return {
+    id:row.id, name:row.name, titleZh:'查看 GitHub 相关项目', sourceUrl:row.sourceUrl, stars:row.stars,
+    summaryClean:typeof row.summaryClean === 'string' ? row.summaryClean.slice(0,240) : '',
+    categoryV2:meta.category, subcategoryV2:meta.subcategory, ecosystem:'GitHub', tags:[], variants:[],
+    trustTier:'candidate', trustLabel:'GitHub 相关项目 · 待核实 SKILL.md', trustRank:1,
+    _githubUnverified:true, _radarVisible:false, _starSampledAt:sampledAt
+  };
+}
+
+async function queryGithubSkills(query, signal) {
+  if (!githubLiveClient) throw new Error('GitHub 搜索暂时不可用。');
+  if (githubCollecting) throw new Error('正在查找新 Skill，请稍后再搜索。');
+  githubPickerRequests++;
+  try { return await githubLiveClient.searchByQuery(query,{catalog:allSkills(),signal}); }
+  finally { githubPickerRequests--; }
+}
+
+function resolveGithubSkill(row, sampledAt) {
+  return localGithubHit(row,allSkills()) || githubHitCard(row,sampledAt);
+}
+
+function attachGithubSkill(row, sampledAt, commit) {
+  const existing = localGithubHit(row,allSkills());
+  const card = existing || githubHitCard(row,sampledAt);
+  if (!card) return false;
+  const {liveCrawled,savedIds} = userState;
+  if (!existing) userState.liveCrawled = [...liveCrawled,card];
+  if (!savedIds.includes(card.id)) userState.savedIds = [...savedIds,card.id];
+  let done = false;
+  try { done = commit(card) === true; return done; }
+  finally {
+    if (!done) { userState.liveCrawled = liveCrawled; userState.savedIds = savedIds; }
+    else renderSidebar(allSkills());
+  }
+}
+
+function renderGithubSearch(localCount) {
+  const launcher = document.getElementById('github-search-entry');
+  const results = document.getElementById('github-search-results');
+  const query = ui.view === 'explore' && ui.radarTab === 'all' ? ui.query : '';
+  if (githubSearchRequest && githubSearchRequest.query !== query) {
+    const request = githubSearchRequest;
+    githubSearchRequest = null;
+    request.record.loading = false;
+    request.controller.abort();
+  }
+  launcher.hidden = !query || !githubLiveClient;
+  if (launcher.hidden) {
+    results.hidden = true;
+    results.replaceChildren();
+    launcher.replaceChildren();
+    return;
+  }
+  const previousCount = Number(launcher.dataset.localCount || 0);
+  const few = (localCount ?? previousCount) < 5;
+  if (localCount !== undefined) launcher.dataset.localCount = localCount;
+  const record = githubSearches.get(query);
+  // Only an explicit click may send search terms to GitHub.
+  const hits = record?.cards || [];
+  const active = document.activeElement;
+  const action = active?.dataset.githubAction, activeId = active?.dataset.githubHit;
+  const link = githubExternalLink(record?.webUrl,'去 GitHub 网页直接查看该搜索结果');
+  const label = query.length > 64 ? query.slice(0,63)+'…' : query;
+  const caption = few ? `在 GitHub 实时搜索「${label}」相关 Skill` : `去 GitHub 找更多「${label}」 ↗`;
+  launcher.classList.toggle('is-emphasized',few);
+  launcher.innerHTML = `<div class="github-search-actions">
+    <button id="btn-github-search" type="button" class="btn ${few ? 'btn-primary' : 'btn-ghost'} btn-sm" ${record?.loading || githubCollecting ? 'disabled' : ''}>${esc(record?.loading ? '正在搜索 GitHub…' : caption)}</button>
+    ${hits.length ? `<button id="btn-github-results" type="button" class="btn btn-ghost btn-xs">查看联网结果（${hits.length}）↓</button>` : ''}
+    ${link}
+  </div><p role="status" ${few || record?.notice || record?.loading ? '' : 'hidden'}>${esc(record?.notice || (record?.loading ? '本地结果可继续使用。' :
+    few ? '仅点击联网搜索时才发送关键词。请勿输入私人信息。' : ''))}</p>`;
+  results.hidden = !hits.length;
+  if (results.hidden) results.replaceChildren();
+  else {
+    const local = allSkills();
+    const rendered = hits.map(row => {
+      const existing = localGithubHit(row,local);
+      const card = existing || githubHitCard(row,record.sampledAt);
+      if (!card) return '';
+      const saved = isSaved(card.id);
+      const catalogBadge = existing && !existing._githubUnverified ? '<span class="badge b-cat">已在库中</span>' :
+        row.unverified && row.coveredId ? '<span class="badge b-cat">同仓已有收录</span>' : '';
+      const sourceBadge = row.unverified ? '<span class="badge b-suite">GitHub 相关项目（待核实 SKILL.md）</span>' :
+        existing ? '' : '<span class="badge b-cat">GitHub 实时发现</span>';
+      return `<article class="card skill-card discovery-card github-result-card" data-github-result="${esc(row.id)}">
+        <div class="card-head"><div class="card-heading"><h3 class="card-title">${esc(skillDisplayTitle(card))}</h3>
+          <span class="skill-original">${esc(row.repo || card.name)}</span></div>${renderGhStarPill(card)}</div>
+        <div class="github-result-badges">${[catalogBadge,sourceBadge].join('')}</div>
+        ${card._githubUnverified ? `<p class="card-desc">${esc(card.summaryClean || '打开项目主页核对说明和 Skill 文件。')}</p>` : renderSkillIO(card)+renderSkillPrompt(card)}
+        <div class="card-actions"><div class="card-actions-left">
+          ${[['copy','复制给 AI'],['save',saved ? '已收入个人库' : '收入我的 Skill 库'],['workflow','＋ 工作流']].map(([key,label])=>
+            `<button type="button" class="btn btn-secondary btn-xs" data-github-hit="${esc(row.id)}" data-github-action="${key}" ${key==='save' && saved ? 'disabled' : ''}>${label}</button>`).join('')}
+        </div>${skillSourceLink(card)}</div></article>`;
+    }).join('');
+    results.innerHTML = `<h3>本机实时搜索 · GitHub</h3><div class="grid">${rendered}</div>`;
+  }
+  if (active?.id === 'btn-github-search') document.getElementById(active.id)?.focus({preventScroll:true});
+  if (action && activeId) results.querySelector(`[data-github-action="${CSS.escape(action)}"][data-github-hit="${CSS.escape(activeId)}"]`)?.focus({preventScroll:true});
+}
+
+async function searchGithubNow(restoreFocus = true) {
+  const query = ui.query;
+  if (!query || githubSearchRequest || githubCollecting || !githubLiveClient) return;
+  const record = githubSearches.get(query) || {cards:[]};
+  const controller = new AbortController();
+  const request = {query,record,controller};
+  githubSearchRequest = request;
+  githubSearches.delete(query);
+  githubSearches.set(query,record);
+  if (githubSearches.size > 12) githubSearches.delete(githubSearches.keys().next().value);
+  record.loading = true;
+  record.notice = '';
+  renderGithubSearch();
+  try {
+    const response = await queryGithubSkills(query,controller.signal);
+    if (githubSearchRequest !== request) return;
+    record.webUrl = response.webUrl;
+    if (response.cards.length || !response.partial) {
+      record.cards = response.cards;
+      record.sampledAt = response.sampledAt || new Date().toISOString();
+    }
+    record.notice = response.cards.length ? `${response.cached ? '已显示缓存 · ' : ''}找到 ${response.cards.length} 个 GitHub 匹配。` :
+      response.partial ? '部分 GitHub 来源暂时不可读，已保留上次结果。' : 'GitHub 本轮没有返回相关项目。';
+    if (response.retryAt) record.notice += ' ' + githubFailureText({message:response.warning || 'GitHub 限制了余下请求。',retryAt:response.retryAt});
+  } catch (error) {
+    if (githubSearchRequest !== request) return;
+    record.webUrl = error?.webUrl || githubLiveClient.webSearchUrl?.(query);
+    record.notice = githubFailureText(error) + (record.cards.length ? ' 已保留上次结果。' : ' 本地结果可继续使用。');
+  } finally {
+    if (githubSearchRequest === request) {
+      record.loading = false;
+      githubSearchRequest = null;
+      renderGithubSearch();
+      if (restoreFocus && document.activeElement === document.body) document.getElementById('btn-github-search')?.focus({preventScroll:true});
+    }
+  }
+}
+
+function useGithubHit(id, action) {
+  const record = githubSearches.get(ui.query);
+  const hit = record?.cards.find(row=>row.id===id);
+  if (!hit) return;
+  const existing = localGithubHit(hit,allSkills());
+  const card = existing || githubHitCard(hit,record.sampledAt);
+  if (!card) return;
+  if (action === 'copy') { copyGroupText(skillPromptText(card,true),'已复制'); return; }
+  if (action === 'workflow') {
+    if (attachGithubSkill(hit,record.sampledAt,skill=>ScoutWorkshop.quickAddSkill(skill.id))) openWorkflow();
+    return;
+  }
+  const previous = userState.liveCrawled;
+  if (!existing) userState.liveCrawled = [...previous,card];
+  if (isSaved(card.id)) return;
+  const saved = userState.savedIds;
+  userState.savedIds = [...saved,card.id];
+  if (!saveUserState()) {
+    userState.savedIds = saved;
+    userState.liveCrawled = previous;
+    return;
+  }
+  toast('已收入我的 Skill 库');
+  render();
+}
+
 function renderSearchMatches(full, text) {
   const host = document.getElementById('search-matches');
   const normalize = value => String(value ?? '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -2299,7 +2787,7 @@ function renderSearchMatches(full, text) {
     return {id:skill.id, title:skillDisplayTitle(skill) + ' · ' + snippet};
   });
   const groups = [
-    ['工作流', 'data-search-workflow', ScoutWorkshop.search(query)],
+    ['工作流', 'data-search-workflow', workshopReady ? ScoutWorkshop.search(query) : []],
     ['个人分组', 'data-view', userState.collections.filter(group => matches(group.name)).map(group=>({id:'col:' + group.id,title:group.name}))],
     ['个人笔记', 'data-open-inspector', notes],
     ['我上传的', 'data-open-inspector', ScoutSearch.rank(uploaded, text).map(skill=>({id:skill.id,title:skillDisplayTitle(skill)}))],
@@ -2315,11 +2803,16 @@ function renderSearchMatches(full, text) {
 }
 
 function toggleSave(id, btnEl) {
-  if (isSaved(id)) { userState.savedIds = userState.savedIds.filter(x => x !== id); toast('已移出个人库'); }
-  else { userState.savedIds.push(id); toast('已收入我的 Skill 库'); }
-  saveUserState();
-  if (btnEl) { btnEl.classList.add('star-pop'); setTimeout(() => render(), 160); }
-  else render();
+  const add = btnEl ? btnEl.getAttribute('aria-pressed') !== 'true' : !isSaved(id);
+  if (!changeBookmarks([id],add)) { render(); return false; }
+  toast(add ? '已收入我的 Skill 库' : '已移出个人库');
+  render();
+  if (btnEl) {
+    const btn = document.querySelector('[data-save="'+CSS.escape(id)+'"]');
+    btn?.classList.add('star-pop');
+    btn?.focus({preventScroll:true});
+  }
+  return true;
 }
 
 async function copySkillPrompt(id) {
@@ -2347,6 +2840,10 @@ document.addEventListener('click', e => {
   if (t.id === 'btn-ingest' || t.closest('#btn-ingest') || t.id === 'btn-empty-ingest') { showIngestModal('text'); return; }
   if (t.id === 'btn-quick-ingest-go') { const el = document.getElementById('quick-ingest-input'); quickIngestInput(el?.value); return; }
   if (t.id === 'btn-trigger-radar' || t.closest('#btn-trigger-radar')) { collectGithubNow(); return; }
+  if (t.id === 'btn-github-search') { searchGithubNow(); return; }
+  if (t.id === 'btn-github-results') { document.getElementById('github-search-results').focus(); return; }
+  const githubHit = t.closest('[data-github-hit]');
+  if (githubHit) { useGithubHit(githubHit.dataset.githubHit,githubHit.dataset.githubAction); return; }
   if (t.id === 'btn-load-more') { ui.pageLimit += LOAD_MORE_SIZE; render(); return; }
 
 
@@ -2473,8 +2970,7 @@ document.addEventListener('click', e => {
   if (batchCb) { const id = batchCb.dataset.batchId; if (ui.selectedIds.has(id)) ui.selectedIds.delete(id); else ui.selectedIds.add(id); render(); return; }
   if (t.id === 'batch-clear') { ui.batchMode = false; ui.selectedIds.clear(); render(); return; }
   if (t.id === 'batch-star') {
-    ui.selectedIds.forEach(id => { if (!isSaved(id)) userState.savedIds.push(id); });
-    saveUserState(); toast(`已批量收入个人库 ${ui.selectedIds.size} 项`);
+    if (!changeBookmarks(ui.selectedIds,true)) return; toast(`已批量收入个人库 ${ui.selectedIds.size} 项`);
     ui.selectedIds.clear(); ui.batchMode = false; render(); return;
   }
   if (t.id === 'batch-add-col') { showAddToCollectionModal([...ui.selectedIds], `选中的 ${ui.selectedIds.size} 个 Skill`); return; }
@@ -2493,21 +2989,21 @@ document.addEventListener('click', e => {
     const name = prompt('输入新个人分组名称（例如：UE5 游戏开发、短视频制作栈）：');
     if (name && name.trim()) {
       const id = 'col_' + Date.now();
-      userState.collections.push({ id, name: name.trim(), color: COL_COLORS[userState.collections.length % COL_COLORS.length], items: [] });
-      saveUserState(); resetFilters(); ui.view = 'col:' + id; render(); toast('已新建个人分组');
+      if (!commitPersonal(state=>state.collections.push({ id, name: name.trim(), color: COL_COLORS[userState.collections.length % COL_COLORS.length], items: [] }))) return;
+      resetFilters(); ui.view = 'col:' + id; render(); toast('已新建个人分组');
     }
     return;
   }
   if (t.id === 'btn-col-rename') {
     const col = userState.collections.find(c => c.id === t.dataset.id);
     const next = col && prompt('修改分组名称：', col.name);
-    if (next && next.trim()) { col.name = next.trim(); saveUserState(); render(); toast('已重命名分组'); }
+    if (next && next.trim()) { if (!commitPersonal(state=>{ state.collections.find(c=>c.id===col.id).name = next.trim(); })) return; render(); toast('已重命名分组'); }
     return;
   }
   if (t.id === 'btn-col-delete') {
     if (t.dataset.id && confirm('确定删除这个分组吗？（里面的 Skill 不会被删除）')) {
-      userState.collections = userState.collections.filter(c => c.id !== t.dataset.id);
-      ui.view = 'library'; saveUserState(); render(); toast('已删除分组');
+      if (!commitPersonal(state=>{ state.collections = state.collections.filter(c => c.id !== t.dataset.id); })) return;
+      ui.view = 'library'; render(); toast('已删除分组');
     }
     return;
   }
@@ -2526,8 +3022,25 @@ document.addEventListener('click', e => {
     downloadJson({ app:'skill-scout', collection:col.name, exportedAt:new Date().toISOString(), publicSkills:pubOnly },`工作流分享-${col.name}.json`);
     toast(skipped ? `已导出分享包（自动剔除 ${skipped} 个私有 Skill）` : '已导出可分享工作流 JSON'); return;
   }
+  if (t.id === 'btn-starter') {
+    const base = starterLibrary();
+    const before = userState;
+    const available = new Set(allSkills().map(s=>s.id));
+    const groups = userState.collections.map(c=>{
+      const preset = base.collections.find(item=>item.id === c.id && item.name === c.name);
+      return preset && !c.items.length ? {...c,items:preset.items.filter(i=>available.has(i.id))} : c;
+    });
+    userState = {...before,collections:groups,savedIds:base.savedIds.filter(id=>available.has(id))};
+    if (!saveUserState()) { userState = before; return; }
+    render(); toast('已加入推荐收藏，并补齐空的默认分组'); return;
+  }
   if (t.id === 'btn-export') {
-    downloadJson({ app:'skill-scout-v5', exportedAt:new Date().toISOString(), ...userState },'拾技-个人库和工作流备份.json');
+    if (protectSavedState) {
+      if (persistedState === null) { toast('浏览器未允许读取存档，请检查存储权限'); return; }
+      downloadJson(persistedState,'拾技-原始存档.json');
+      toast('已下载原始存档，未覆盖原数据'); return;
+    }
+    downloadJson({ app:'skill-scout-v5', exportedAt:new Date().toISOString(), ...personalSnapshot(userState) },'拾技-个人库和工作流备份.json');
     toast('已导出完整备份 JSON'); return;
   }
   if (t.id === 'btn-import') document.getElementById('input-import').click();
@@ -2558,6 +3071,7 @@ function captureRoute() {
 }
 
 function renderRoute(scrollY = 0) {
+  queueMicrotask(syncPersonal);
   searchInput.value = ui.query;
   searchClear.classList.toggle('show', Boolean(ui.query));
   render();
@@ -2614,6 +3128,7 @@ function applySearchInput() {
   render();
 }
 searchInput.addEventListener('focus', loadSearchDescriptions, {passive:true});
+
 searchInput.addEventListener('input', event => { if (!event.isComposing) applySearchInput(); });
 searchInput.addEventListener('compositionend', applySearchInput);
 searchClear.addEventListener('click', () => {
@@ -2648,9 +3163,11 @@ document.getElementById('input-import').addEventListener('change', async event =
   const input = event.target;
   const file = input.files?.[0];
   if (!file) return;
+  const priorVersion = persistedState;
   try {
     const data = JSON.parse(await file.text());
-    if (data?.app === ScoutWorkshop.shareApp) {
+    if (!workshopReady && (data?.workflows?.length || data?.app==='skill-scout-workflow')) { toast('请等工坊加载完成后再导入工作流'); return; }
+    if (data?.app === globalThis.ScoutWorkshop?.shareApp && data?.app) {
       if (ScoutWorkshop.importTemplate(data)) openWorkflow();
       return;
     }
@@ -2661,8 +3178,8 @@ document.getElementById('input-import').addEventListener('change', async event =
       const id = 'col_' + crypto.randomUUID();
       const over = data.publicSkills.length - ids.length;
       const name = data.collection.trim() || '分享分组';
-      userState.collections.push({id,name,color:COL_COLORS[userState.collections.length % COL_COLORS.length],items:ids.map(id=>({id,kind:'catalog'}))});
-      saveUserState();
+      if (!commitPersonal(state=>state.collections.push({id,name,color:COL_COLORS[userState.collections.length % COL_COLORS.length],items:ids.map(id=>({id,kind:'catalog'}))}))) return;
+
       resetFilters();
       ui.view = 'col:' + id;
       render();
@@ -2672,10 +3189,15 @@ document.getElementById('input-import').addEventListener('change', async event =
     if (!['skill-scout-v3','skill-scout-v5'].includes(data?.app)) throw Error('unexpected file');
     const next = validateBackup(data);
     if (!confirm('恢复完整备份会替换当前收藏、上传、分组、备注和工作流，确定恢复？')) return;
-    const serialized = JSON.stringify(next);
-    try { localStorage.setItem(STORAGE_KEY,serialized); }
+    const serialized = JSON.stringify(personalSnapshot(next));
+    try {
+      if (localStorage.getItem(STORAGE_KEY) !== priorVersion) {
+        toast('其他页面更新了个人库，请刷新后重新选择备份'); return;
+      }
+      localStorage.setItem(STORAGE_KEY,serialized);
+    }
     catch { toast('恢复失败，浏览器无法保存数据'); return; }
-    userState=next; persistedState=serialized; protectSavedState=false; storageWarning='';
+    userState=withRadar(next); persistedState=serialized; protectSavedState=false; storageWarning='';
     resetFilters();
     ui.view = 'library';
     ui.selectedIds.clear(); ui.batchMode=false;
@@ -2699,15 +3221,81 @@ document.getElementById('btn-discovery-search').addEventListener('click', () => 
   applySearchInput();
   searchInput.focus({preventScroll:true});
 });
+
+const githubTokenForm = document.getElementById('github-token-form');
+const githubTokenInput = document.getElementById('github-token');
+const githubTokenFeedback = document.getElementById('github-token-feedback');
+function updateGithubTokenIndicator() {
+  const configured = Boolean(githubLiveClient?.getToken?.());
+  document.getElementById('github-token-indicator').textContent = configured ? ' · 已配置' : '';
+  document.getElementById('github-token-clear').disabled = !configured;
+}
+function configureGithubToken(value) {
+  let message;
+  try {
+    const saved = value === null ? githubLiveClient.clearToken() : githubLiveClient.setToken(value.trim());
+    message = value === null ? (saved === false ? '浏览器暂时无法清除 Token。' : '已清除 Token，后续使用匿名请求。') :
+      saved === false ? '浏览器无法持久保存，Token 仅在本页生效。' : '已保存在此浏览器。GitHub 会在下一次请求时验证。';
+  } catch (error) {
+    message = /[\u3400-\u9fff]/.test(error?.message || '') ? error.message : '浏览器暂时无法修改 Token。';
+  }
+  updateGithubTokenIndicator();
+  return message;
+}
+githubTokenForm.addEventListener('submit',event => {
+  event.preventDefault();
+  githubTokenFeedback.textContent = configureGithubToken(githubTokenInput.value);
+  githubTokenInput.value = '';
+});
+document.getElementById('github-token-clear').addEventListener('click', () => {
+  githubTokenFeedback.textContent = configureGithubToken(null);
+  githubTokenInput.value = '';
+});
+updateGithubTokenIndicator();
+
 searchInput.addEventListener('keydown', event => {
   if (ui.view !== 'explore' || event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   applySearchInput();
 });
 
-ScoutWorkshop.init({
+let workshopReady = false;
+let workshopFailed = false;
+function renderWorkshopView() {
+  const host = document.getElementById('content-host');
+  if (workshopReady) return ScoutWorkshop.render(host);
+  host.innerHTML = '<div class="workshop-wait" role="status">' +
+    (workshopFailed ? '工坊暂时无法打开，原工作流未改动。<button class="btn btn-secondary" id="retry-workshop">重新加载</button>' : '正在准备工作流…') +
+    '<a href="#explore">返回发现页</a></div>';
+  host.querySelector('#retry-workshop')?.addEventListener('click',()=>location.reload());
+}
+document.addEventListener('click',event=>{
+  if (!workshopReady && event.target.closest('[data-quick-workflow],#btn-drawer-workflow,[data-github-action="workflow"],[data-search-workflow],#build-goal')) {
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    toast(workshopFailed ? '工坊暂时不可用，请刷新重试。搜索和收藏仍可使用。' : '正在加载工坊，请稍后再试');
+  }
+},true);
+function startWorkshop() {
+  if (workshopReady) return;
+  try {
+    if (!globalThis.ScoutWorkshop || !globalThis.ScoutWorkflowAudit || !globalThis.ScoutWorkflowRecipes) throw Error('workflow scripts');
+    userState.workflows = ScoutWorkshop.validateWorkflows(userState.workflows);
+    ScoutWorkshop.init({
   getSkills: allSkills, skillTitle: skillDisplayTitle, skillPurpose: skillDisplayPurpose,
-  skillProfile: skillWorkflowProfile, skillPrompt: skillPromptText, tagLabel: tag => skillTagLabels[tag] || tag,
+  skillProfile(skill) {
+    if (skill._githubUnverified) return {input:'待核实',output:'待核实',inputTags:[],outputTags:[],role:'research',estimated:true};
+    const profile = skillWorkflowProfile(skill);
+    const tags = list => Array.isArray(list) && list.filter(tag=>Object.hasOwn(skillTagLabels,tag));
+    const inputTags = tags(skill.inputTags), outputTags = tags(skill.outputTags);
+    return {...profile,
+      ...(inputTags?.length && {inputTags}), ...(outputTags?.length && {outputTags}),
+      ...(skill.role && {role:skill.role}), ...(typeof skill.estimated === 'boolean' && {estimated:skill.estimated})};
+  },
+  skillPrompt: skillPromptText, tagLabel: tag => skillTagLabels[tag] || tag,
+  github:githubLiveClient && {search:queryGithubSkills,resolve:resolveGithubSkill,attach:attachGithubSkill,
+    errorText:githubFailureText,webUrl:githubLiveClient.webSearchUrl,
+    tokenConfigured:()=>Boolean(githubLiveClient.getToken()),configureToken:configureGithubToken},
   isPersonal: skill => Boolean(skill._private || isSaved(skill.id)),
   overlapGroup: skill => skill.overlapGroupId || OVERLAP_BY_SKILL.get(skill.id),
   getResources: () => RESOURCES, openImport: () => document.getElementById('input-import').click(),
@@ -2721,10 +3309,26 @@ ScoutWorkshop.init({
     return false;
   },
   onCountChange: () => renderSidebar(allSkills())
-});
+    });
+    workshopReady = true;
+  } catch {
+    workshopFailed = true;
+    if (globalThis.ScoutWorkshop && globalThis.ScoutWorkflowRecipes && globalThis.ScoutWorkflowAudit) {
+      protectSavedState = true;
+      storageWarning = '工作流格式异常，已保护原数据。请导出备份。';
+    }
+  }
+  if (ui.view === 'workshop' || ui.query) render();
+  if (protectSavedState) toast(storageWarning);
+}
+window.addEventListener('DOMContentLoaded',startWorkshop,{once:true});
 
 window.addEventListener('scroll', scheduleStars, {passive:true,capture:true});
 window.addEventListener('focus', scheduleStars);
+try {
+  const data = JSON.parse(localStorage.getItem(RADAR_CACHE));
+  if (data) applyRadarSnapshot(data);
+} catch { /* A damaged cache never invalidates personal data. */ }
 delete document.documentElement.dataset.scoutLoading;
 delete document.documentElement.dataset.scoutStart;
 if (ui.view === 'explore' && searchInput.value.trim()) applySearchInput();

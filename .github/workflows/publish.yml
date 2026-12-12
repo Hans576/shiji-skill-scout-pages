@@ -36,6 +36,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: 发布前检查搜索、工作流和个人库
+        if: github.event_name == 'push'
+        run: node --test tests/*.test.mjs
       - name: 记录 GitHub 定时任务创建时间
         if: github.event_name == 'schedule'
         env:
@@ -67,6 +70,7 @@ jobs:
           fi
           echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: 生成云端验收摘要
+        id: summary
         if: steps.crawl.outputs.publish == 'true'
         run: |
           node --input-type=module - <<'JS' >> "$GITHUB_STEP_SUMMARY"
@@ -86,22 +90,41 @@ jobs:
           }
           JS
       - name: 仅上传公开产物
+        id: artifact
         if: steps.crawl.outputs.publish == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
+      - name: 标明采样或准备产物失败的环节
+        if: failure()
+        run: |
+          if [ "${{ steps.crawl.outcome }}" = failure ]; then
+            echo "::error title=采样失败::采样或加载快照失败，本次未发布。"
+          elif [ "${{ steps.save.outcome }}" = failure ]; then
+            echo "::error title=基线保存失败::未能将采样结果保存到 main，本次未发布。"
+          elif [ "${{ steps.summary.outcome }}" = failure ]; then
+            echo "::error title=验收摘要失败::未能生成采样摘要，本次未发布。"
+          elif [ "${{ steps.artifact.outcome }}" = failure ]; then
+            echo "::error title=产物上传失败::未能上传公开产物，部署尚未开始。"
+          else
+            echo "::error title=采样准备失败::请检查代码检出和 Node 环境。"
+          fi
   deploy:
     needs: collect
     if: needs.collect.outputs.publish == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    # Leave room for two bounded attempts, a short delay and public readback.
+    timeout-minutes: 12
     permissions:
       contents: write
       pages: write
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.publish.outputs.page_url }}
+      url: ${{ steps.republish.outputs.page_url || steps.publish.outputs.page_url }}
+    env:
+      RELEASE_SHA: ${{ needs.collect.outputs.source_sha }}
+      RADAR_SNAPSHOT_ID: ${{ needs.collect.outputs.snapshot_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -110,27 +133,71 @@ jobs:
         with:
           node-version: '22'
       - name: 检查待发布产物仍是 main 最新版本
-        env:
-          RELEASE_SHA: ${{ needs.collect.outputs.source_sha }}
+        id: current
         run: |
           if [ -z "$RELEASE_SHA" ] || [ "$(git rev-parse HEAD)" != "$RELEASE_SHA" ]; then
-            echo "::error::The Pages artifact no longer matches main."
+            echo "::error title=发布前版本检查失败::待发布产物与 main 不一致，已停止发布。"
             exit 1
           fi
       - name: 发布 GitHub Pages
         id: publish
+        continue-on-error: true
+        timeout-minutes: 4
         uses: actions/deploy-pages@v4
+        with:
+          timeout: '180000'
+      - name: 首次发布失败后等待并复核远端 main
+        id: retry_guard
+        if: steps.publish.outcome == 'failure'
+        timeout-minutes: 1
+        run: |
+          echo "::warning title=首次发布失败::20 秒后复核远端 main，版本仍一致时仅补发一次原产物。"
+          sleep 20
+          if ! remote=$(git ls-remote --exit-code origin refs/heads/main); then
+            echo "::error title=补发前检查失败::无法读取远端 main，已停止补发。"
+            exit 1
+          fi
+          read -r remote_sha _ <<< "$remote"
+          if [ -z "$RELEASE_SHA" ] || [ "$remote_sha" != "$RELEASE_SHA" ] || [ "$(git rev-parse HEAD)" != "$RELEASE_SHA" ]; then
+            echo "::error title=补发前版本变化::main 已更新或工作区版本不一致，已停止补发旧产物。"
+            exit 1
+          fi
+          if [ -n "$RADAR_SNAPSHOT_ID" ] && [ "$(node -p "require('./site/data/radar.json').snapshotId")" != "$RADAR_SNAPSHOT_ID" ]; then
+            echo "::error title=补发前快照变化::已保存快照与本次采样不一致，已停止补发。"
+            exit 1
+          fi
+      - name: 用本次已上传的同一份产物补发 GitHub Pages
+        id: republish
+        if: steps.publish.outcome == 'failure' && steps.retry_guard.outcome == 'success'
+        timeout-minutes: 4
+        uses: actions/deploy-pages@v4
+        with:
+          timeout: '180000'
       - name: 核对公开页面已返回本次快照
-        if: needs.collect.outputs.snapshot_id != ''
-        env:
-          RADAR_SNAPSHOT_ID: ${{ needs.collect.outputs.snapshot_id }}
+        id: readback
+        if: needs.collect.outputs.snapshot_id != '' && (steps.publish.outcome == 'success' || steps.republish.outcome == 'success')
         run: |
           node crawler.mjs --state data/radar-state.json --verify-published "$RADAR_SNAPSHOT_ID"
       - name: 保存公开页面核对结果
-        if: needs.collect.outputs.snapshot_id != ''
+        id: record
+        if: steps.readback.outcome == 'success'
         run: |
           git add data/radar-state.json
           if ! git diff --cached --quiet; then
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Record published Skill radar snapshot'
             git push origin HEAD:main
+          fi
+      - name: 标明发布、公开回读或保存失败的环节
+        if: failure()
+        run: |
+          if [ "${{ steps.record.outcome }}" = failure ]; then
+            echo "::error title=回读结果保存失败::已确认公开快照，但未能将核对结果保存到 main。"
+          elif [ "${{ steps.readback.outcome }}" = failure ]; then
+            echo "::error title=公开回读失败::Pages 已完成部署，尚未从公开地址确认目标快照。"
+          elif [ "${{ steps.republish.outcome }}" = failure ]; then
+            echo "::error title=Pages 补发失败::同一产物已尝试发布两次，尚未确认公开快照。"
+          elif [ "${{ steps.retry_guard.outcome }}" = failure ]; then
+            echo "::error title=补发检查未通过::未补发旧产物，请核对最新 main 和快照。"
+          elif [ "${{ steps.current.outcome }}" != failure ]; then
+            echo "::error title=发布准备失败::请检查代码检出和 Node 环境。"
           fi

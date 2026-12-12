@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>拾技 · Skill Scout — AI 技能发现与个人工作台</title>
-  <link rel="stylesheet" href="./workflows.css?v=8">
-  <link rel="stylesheet" href="./discovery-hero.css?v=6">
-  <link rel="icon" href="./scout-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./workflows.css?v=20261212b">
+  <link rel="stylesheet" href="./discovery-hero.css?v=20261212b">
+  <link rel="icon" href="./scout-mark-coral.png" type="image/png">
   <script>
     document.documentElement.dataset.scoutStart = location.hash === '#workshop' ? 'workshop' : 'discovery';
     try {
@@ -20,17 +20,18 @@
       }, {once:true});
     }, true);
   </script>
-  <script id="catalog-data" src="./catalog-data.js?v=2" fetchpriority="high" defer></script>
-  <script src="./search.js?v=2" defer></script>
-  <script src="./skill-labels.js?v=2" defer></script>
-  <script src="./skill-card-copy.js?v=6" defer></script>
-  <script src="./discovery.js?v=3" defer></script>
-  <script src="./workflow-presets.js?v=5" defer></script>
-  <script src="./workflow-audit.js?v=4" defer></script>
-  <script src="./workflows.js?v=8" defer></script>
-  <script src="./live-github.js?v=1" defer></script>
-  <script id="scout-app" src="./app.js?v=2" defer></script>
-  <script src="./discovery-particles.js?v=6" defer></script>
+  <script id="catalog-data" src="./catalog-data.js?v=20261212b" fetchpriority="high" defer></script>
+  <script src="./search.js?v=20261212b" defer></script>
+  <script src="./skill-labels.js?v=20261212b" defer></script>
+  <script src="./skill-card-copy.js?v=20261212b" defer></script>
+  <script src="./discovery.js?v=20261212b" defer></script>
+  <script src="./workflow-presets.js?v=20261212b" defer></script>
+  <script src="./live-github.js?v=20261212b" defer></script>
+  <script id="scout-app" src="./app.js?v=20261212b" defer></script>
+  <script src="./workflow-audit.js?v=20261212b" defer></script>
+  <script src="./workflows.js?v=20261212b" defer></script>
+  <script src="./ocr.js?v=20261212b" defer></script>
+  <script src="./discovery-particles.js?v=20261212b" defer></script>
   <style>
     :root {
       --bg: #F4F3EF;
@@ -176,7 +177,6 @@
     .brand-logo {
       width: 36px; height: 36px; border-radius: 11px; flex-shrink: 0;
       display: grid; place-items: center;
-      filter: drop-shadow(0 5px 12px rgba(67, 56, 202, 0.28));
       transition: transform 0.25s var(--ease-spring);
     }
     .brand:hover .brand-logo { transform: scale(1.06) rotate(-3deg); }
@@ -940,6 +940,20 @@
     .rank-related summary {width:fit-content;cursor:pointer;color:var(--primary);}
     .rank-related ul {display:grid;gap:4px;margin:6px 0 0;padding:0;list-style:none;}
     .rank-related button {max-width:100%;text-align:left;white-space:normal;}
+    .github-settings {margin:0 0 14px;color:var(--text-secondary);font-size:12px;}
+    .github-settings summary {width:fit-content;cursor:pointer;}
+    .github-settings form {display:grid;gap:8px;max-width:560px;padding:11px 0 2px;}
+    .github-settings p {margin:0;}
+    .github-settings-field,.github-search-actions,.github-result-badges {display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;}
+    .github-settings-field input {flex:1 1 160px;min-width:0;}
+    .github-search-entry {margin:0 0 12px;}
+    .github-search-entry.is-emphasized {padding:12px;border:1px solid var(--primary-border);border-radius:var(--radius);background:var(--primary-soft);}
+    .github-search-entry .btn {white-space:normal;text-align:start;overflow-wrap:anywhere;}
+    .github-search-entry p {margin:7px 0 0;font-size:12px;color:var(--text-secondary);}
+    .github-search-results {margin-top:24px;scroll-margin-top:16px;}
+    .github-search-results h3 {margin:0 0 9px;font-size:17px;}
+    .github-result-badges {margin:10px 0;color:var(--text-secondary);font-size:12px;}
+    .github-result-card .card-desc {overflow-wrap:anywhere;}
     @media (max-width:350px) { #nav-discover .nav-count {display:none;} }
     #nav-discover {grid-template-columns:repeat(2,minmax(0,1fr))}
     @media (max-width:600px) {
@@ -965,15 +979,47 @@
     [data-scout-loading] #sort-select { display: none; }
     [data-scout-start="workshop"] :is(.page-header, #filter-region, .scout-loading-discovery) { display: none; }
     [data-scout-start="workshop"] .scout-loading-workshop { display: inline; }
-</style>
+    .unverified-group { margin-top:18px; padding:12px; border-radius:12px; background:var(--surface-subtle); }
+    .unverified-group summary { cursor:pointer; font-size:14px; color:var(--text-secondary); }
+    .unverified-group .grid { margin:10px 0; }
+    .workshop-wait { display:flex; align-items:center; justify-content:center; gap:14px; height:75vh; color:var(--text-secondary); }
+    .source-state { font-size:11px; font-weight:500; line-height:1.55; color:var(--text-secondary); white-space:nowrap; }
+    .ocr-recovery { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+    .ocr-recovery input { flex:1 1 160px; border:1px solid var(--border); padding:8px; border-radius:8px; color:inherit; background:transparent; }
+    #goal-plan { margin:0 0 14px; border:1px solid var(--primary-border); border-radius:14px; padding:14px 16px;
+      background:linear-gradient(110deg,rgba(103,93,234,.10),rgba(65,176,180,.04)); }
+    .goal-line { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+    .goal-line strong { font-size:15px; line-height:1.55; }
+    .goal-line button { flex:none; }
+    #goal-plan summary { cursor:pointer; color:var(--primary); font-size:13px; font-weight:600; padding-top:6px; width:fit-content; }
+    #goal-plan ol { padding-left:22px; margin:10px 0 0; font-size:13px; line-height:1.7; }
+    #goal-plan li span { color:var(--text-secondary); margin-inline-start:10px; }
+    #goal-plan p,.match-note { color:var(--text-secondary); font-size:12px; line-height:1.55; margin-top:6px; }
+    .discovery-nav-row .seg-group { max-width:100%; overflow-x:auto; flex-wrap:nowrap; }
+    .discovery-nav-row .seg-btn { flex-shrink:0; white-space:nowrap; }
+    @media (max-width:767px) {
+      body[data-searching] #filter-region.is-discovery .discovery-search-shell { min-height:0; padding:8px 0 12px; }
+      body[data-searching] .discovery-hero-title, body[data-searching] #discovery-nav:not(:has(#discovery-manual:not([hidden]),.discovery-search-context)),
+      body[data-searching] #github-settings:not([open]) { display:none; }
+      body[data-searching] .discovery-filters { margin:0 0 5px; }
+      body[data-searching] .page-header { margin:0 0 4px; }
+      body[data-searching] #task-hint { margin-top:0; }
+      body[data-searching] #filter-toolbar { margin-bottom:4px; }
+      body[data-searching] .goal-line strong { text-wrap:balance; }
+      body[data-searching] .github-search-actions .btn { min-height:28px; }
+      body[data-searching] .github-search-entry { padding:5px 0; margin-bottom:6px; border:0; background:none; }
+      .goal-line strong { flex:1 1 130px; font-size:14px; }
+      #goal-plan { padding:10px 12px; }
+      #goal-plan li span { display:block; margin:0; }
+    }
+  </style>
 </head>
 <body>
 <div class="shell">
   <aside class="sidebar">
     <div class="brand-bar">
       <div class="brand" data-view="explore">
-        <!-- Bespoke SVG Brand Emblem: 拾技 Faceted Prism Compass -->
-        <img class="brand-logo" src="./scout-mark.svg" width="36" height="36" alt="">
+        <img class="brand-logo" src="./scout-mark-coral.png" width="36" height="36" alt="">
         <div class="brand-text">
           <div class="brand-name-row">
             <h1>拾技</h1>
@@ -1052,6 +1098,20 @@
       </div>
 
       <div id="discovery-nav" hidden></div>
+      <details id="github-settings" class="github-settings" hidden>
+        <summary>配置 GitHub Token（可选）<span id="github-token-indicator"></span></summary>
+        <form id="github-token-form" autocomplete="off">
+          <p>可使用细粒度 Token，仅给公开仓库的读取权限。凭据保存在本浏览器，只随请求发送至 api.github.com，搜索和核心 API 仍分别计量。</p>
+          <label for="github-token">GitHub Token</label>
+          <div class="github-settings-field">
+            <input class="ctrl" id="github-token" type="password" maxlength="256" autocomplete="new-password" spellcheck="false">
+            <button type="submit" class="btn btn-secondary btn-xs">保存 Token</button>
+            <button type="button" id="github-token-clear" class="btn btn-ghost btn-xs">清除</button>
+          </div>
+          <p id="github-token-feedback" role="status"></p>
+        </form>
+      </details>
+      <section id="goal-plan" aria-label="按目标生成工作流" hidden></section>
       <div id="search-directions" hidden></div>
       <section id="search-matches" aria-label="工作流和其他搜索结果" hidden></section>
       <div class="discovery-filters" id="discovery-filters" hidden></div>
@@ -1083,6 +1143,7 @@
           <button class="btn btn-ghost btn-xs" id="btn-discovery-batch" aria-pressed="false">批量管理</button>
         </div>
       </div>
+      <div class="github-search-entry" id="github-search-entry" hidden></div>
     </section>
 
     <section id="content-host">
@@ -1091,6 +1152,7 @@
         <span class="scout-loading-workshop">正在打开工作流工坊…</span>
       </div>
     </section>
+    <section class="github-search-results" id="github-search-results" aria-label="GitHub 联网搜索结果" tabindex="-1" hidden></section>
   </main>
 </div>
 

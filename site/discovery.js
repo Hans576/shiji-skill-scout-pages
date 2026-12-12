@@ -163,3 +163,23 @@ function matchesDiscoveryStep(skill, step) {
   return step.ids.has(skill.id) || step.names.has(skill.name) ||
     (!skill._manual && !discoveryAssignedNames.has(skill.name) && step.subcategories.has(skill.subcategoryV2));
 }
+
+function interleaveDiscoveryRepositories(skills, limit = 48) {
+  const groups = new Map();
+  for (const skill of skills) {
+    const key = githubEntry(skill.sourceUrl)?.repo || skill.id;
+    const group = groups.get(key) || [];
+    group.push(skill);
+    groups.set(key,group);
+  }
+  const ordered = [];
+  const rows = [...groups.values()];
+  const rounds = Math.max(0,...rows.map(row=>row.length));
+  for (let index=0; index<rounds && ordered.length<limit; index++) {
+    for (const row of rows) {
+      if (row[index]) ordered.push(row[index]);
+      if (ordered.length===limit) break;
+    }
+  }
+  return ordered;
+}

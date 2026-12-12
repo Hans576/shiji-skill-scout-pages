@@ -3,6 +3,12 @@
   'use strict';
   const normalize = text => String(text ?? '').normalize('NFKC').toLowerCase().trim();
   const phrase = text => normalize(text).replace(/[^\p{L}\p{N}+#]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  // Fold spacing and colloquial variants before segmentation and phrase matching.
+  // Keep the original query for exact names, repositories and file links.
+  const taskWording = text => text
+    .replace(/([\p{Script=Han}])\s+(?=\p{Script=Han})/gu,'$1')
+    .replace(/(?:去(?:掉|除)?|消除|降低|减少|改掉|淡化)\s*(?:ai|机器|人机)\s*(?:味道?|感|腔|痕迹)/g,'去ai味')
+    .replace(/(?:能改的|还能改的|可改的|可以修改的|能修改的|可二次编辑的)/g,'可编辑的');
   const hasHan = text => /\p{Script=Han}/u.test(text);
   const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh', { granularity: 'word' }) : null;
   const stop = new Set(('我 我们 给 帮 帮我 我想 我想要 想 要 想要 需要 有无 有没有 有 能 能够 可以 可否 怎么 怎样 如何 想找 找 找个 找一个 搜搜 搜索 找到 推荐 适合 工具 技能 功能 的 地 得 一些 一下 一款 一个 一种 有关 相关 进行 使用 通过 一个 用 做 把 从 里 去 让 想请 帮忙 请 请问 帮助 自己 这个 那个 并且 根据 内容 东西 很 好 更好 做成 有点 直接 输出 输入 的话 任务 工作 需要 想要 自动 帮我 能帮 看看 查一下 请帮我 i want need please can you find suggest recommend a an to me the some with that for on of and skill skills tool tools').split(' '));
@@ -17,6 +23,7 @@
     ['文档','word','docx','document'], ['数据表','数据库','database','schema'],
     ['三维','3d'], ['渲染','render','rendering'], ['材质','material','materials'], ['模型','model','modeling','modelling','建模'],
     ['游戏','game','games'], ['虚幻','unreal','ue5'], ['动画','animation','动效'],
+    ['游戏策划','游戏设计','玩法设计','game design','game mechanics'], ['玩法','游戏机制','gameplay','mechanics'],
     ['字幕','caption','captions','subtitle','subtitles'], ['转写','转录','transcript','transcription'],
     ['配音','旁白','tts','voiceover','voice over','text to speech'], ['视频','video'], ['剪辑','剪视频','video editing','video editor'],
     ['音频','audio'], ['绘本','picture book'], ['插画','配图','illustration','illustrations'], ['封面','cover'], ['海报','poster'],
@@ -75,6 +82,28 @@
     .replace(/(?:相关的?(?:skill|工具)|的?(?:skill|工具|技能)|相关|方面|一下|吧|吗|呢|的)+$/,'').trim();
   // Curated associations match both intent and evidence in the candidate itself.
   const tasks = [
+    // Ordered stages operate on the advertised deliverable, not incidental
+    // mentions in source text. A direct converter outranks the two individual
+    // steps. Both steps are useful even if each names just one file format.
+    { id:'pdf-to-sheet', request:/pdf\s*(?:to|2)?\s*(?:excel|xlsx|csv|工作簿|电子表格)|pdf.{0,30}(?:转|导出|整理|保存|做成|提取|取出|生成|变成|放到|录入|写入|到).{0,12}(?:excel|xlsx|csv|工作簿|表格)/,
+      stages:[
+        /pdf.{0,10}(?:转换?|导出|提取|to|2)\s*[成为到]?\s*(?:excel|xlsx|csv|工作簿)/,
+        /(?:pdf.{0,16}(?:取表|提取.{0,8}表格|可复制文字和表格)|extract.{0,10}tables? from pdf)/,
+        /(?:xlsx|excel).{0,32}(?:工作簿|公式|新建|创建|可计算)|(?:创建|新建|整理).{0,3}(?:excel|xlsx|工作簿)/
+      ] },
+    { id:'level-design', request:/关卡(?:设计|策划|机制|布局|难度|节奏)|(?:设计|想|规划|做|搭建|制作|出一套|出几|构思).{0,12}关卡|^(?:游戏)?关卡$|level design/,
+      stages:[/^(?:level design|game level design)\b|(?:设计|规划).{0,8}关卡|关卡.{0,8}(?:节奏|布局|设计方案)/,
+        /^game design\b|(?:游戏|玩法)设计文档/,/三维关卡|3d levels|关卡搭建/,/^brainstorming .*把需求聊成明确方案/] },
+    { id:'game-design-document', request:/游戏.{0,6}(?:策划书|策划案|设计文档|策划文档)|\bgdd\b|game design doc/,
+      stages:[/游戏.{0,5}(?:策划书|策划案|设计文档|策划文档)|game design doc/,/^game design\b|玩法设计/] },
+    { id:'game-design', request:/游戏策划|玩法(?:设计|构思|创意|规则|机制)|(?:设计|构思|想(?:个|一|几|点)|策划|创意|好玩).{0,12}(?:游戏|玩法)|游戏.{0,10}(?:创意|点子|玩法|机制|核心循环|怎么玩|怎么设计|没(?:有)?(?:想法|思路|灵感))|^(?:游戏设计|玩法|游戏机制|游戏创意)$|game (?:design|ideas?|mechanics)/,
+      exclude:/实现|脚本|配置|蓝图|代码|美术|音效|界面|人物|角色|引擎|原型|素材|宣传|广告|海报|联机|测试|动画|网站|建模|教程/,
+      stages:[/^game design(?! doc)\b|(?:设计|构思|规划).{0,6}(?:游戏玩法|游戏机制|玩法循环|核心循环)|游戏玩法设计/,
+        /^game design doc|游戏策划案|游戏设计文档/,/^level design\b|关卡设计方案/,
+        /^brainstorming .*把需求聊成明确方案/,/梳理核心玩法|设计玩法和脚本/] },
+    { id:'web-game', request:[/网页|web\b|浏览器|h5|html5|在线小游戏|线上小游戏|点开.{0,4}就能玩/,/游戏|game/], exclude:/素材|配音|广告|测试|音效|关卡设计|玩法设计/,
+      stages:[/可玩的.{0,10}网页游戏|做网页.{0,8}游戏|浏览器.{0,8}游戏|浏览器.{0,8}玩的.{0,8}游戏|(?:web|browser) games?\b/,
+        /(?:phaser|three js|html5|webgl).{0,22}(?:游戏|game)/] },
     { id:'scan-text', request:[/扫描|扫(?:成|描|出来|给)|纸质|(?:手机|相机)拍|照片.{0,8}pdf|pdf.{0,12}照片|ocr/,
         /识别|ocr|分辨.{0,8}字|选.{0,3}字|框不住字|(?:抠|抽|提取).{0,5}(?:字|文本)|字.{0,5}(?:抠|抽)|(?:文字|字).{0,10}(?:复制|查找|搜索|检索)|转.{0,5}(?:文字|文本)|(?:可|全文)(?:搜索|检索)/],
       evidence:/\bocr\b|扫描.{0,10}(?:识别|文字)|识别.{0,10}(?:扫描|图像文字)|图片转(?:文字|文本)/, names:['pdf'] },
@@ -99,11 +128,19 @@
       names:['lark-whiteboard','beautiful-feishu-whiteboard','design-lark-chart'] },
     { id:'chart-data',request:/(?:excel|xlsx|数据|表格).{0,30}(?:图表|交互图|统计图|可视化)|(?:画图表|统计图|图表).{0,15}(?:excel|表格)/,
       evidence:/smart charts|chart|图表|可视化|可视报告/,names:['smart-charts']},
-    { id:'editable-slides',request:[/pptx?|幻灯片|演示文稿|演示稿|汇报|做成.{0,8}演示|slides|presentation/,
-        /(?:可|能|还能|可以|后续|回头|以后|继续|得).{0,8}(?:编辑|修改|改(?:内容|文字)?|调(?:整|每一页)?)|改文字|原生|editable/],
-      evidence:/(?:可编辑|可修改|原生).{0,12}(?:ppt|演示文稿)|(?:ppt|幻灯片).{0,12}(?:编辑|可修改)/,names:['ppt-master','pptx']},
+    { id:'edit-slides', request:[/pptx?|幻灯片|演示文稿|演示稿|slides|powerpoint/,/现有|已有|现成|原来|改一下|修订|(?<!二次|可以|后续|能|可)修改|改[这下个]|换模板|演讲者备注|调整.{0,6}(?:页面|排版)|编辑这/],
+      exclude:/可修改|能修改|还能改|继续修改|以后修改|做成|生成|制作|可编辑/,
+      stages:[/改现有ppt|修改已有|修订后的\s*ppt|编辑现有|edit existing (?:slides|presentations)/,
+        /(?:pptx?|幻灯片|演示文稿).{0,16}(?:编辑|修改)|修改.{0,8}(?:ppt|幻灯片)|幻灯片编辑/] },
+    { id:'editable-slides',request:[/pptx?|幻灯片|演示文稿|演示稿|汇报|做成.{0,8}演示|slides|presentation|powerpoint/,
+        /(?:可|能|还能|可以|后续|回头|以后|继续|得).{0,8}(?:编辑|修改|改(?:内容|文字)?|调(?:整|每一页)?)|改文字|原生|editable|(?:汇报|路演|答辩|述职|提案|汇演|周报|月报|年终总结|商业计划).{0,10}(?:ppt|演示|幻灯片)|(?:ppt|演示|幻灯片).{0,8}(?:汇报|路演|答辩|述职)|(?:生成|做|制作|新建|写|创建|出).{0,12}(?:ppt|幻灯片|演示文稿)/],
+      exclude:/转(?:换|成|为)?\s*(?:pdf|视频|图像|图片)|提取|讲稿|演讲稿|解说词/,
+      stages:[/(?:大纲|提案|文案|素材).{0,18}可(?:编辑|修改)\s*(?:ppt|幻灯片)|原生可编辑ppt|(?:create|generate) editable (?:slides|presentations)/,
+        /(?:可编辑|可修改|原生).{0,12}(?:ppt|演示文稿|幻灯片)|(?:ppt|幻灯片).{0,12}(?:可编辑|可修改)|制作演示文稿|演示文稿生成/,
+        /(?:做新|生成|制作|创建).{0,8}(?:ppt|演示文稿|幻灯片)|^pptx\b/] },
     { id:'natural-writing',request:/去\s*(?:ai|机器)\s*味|不像(?:ai|机器)|(?:文章|文字|文案|稿子|公众号稿|写得|语气).{0,26}(?:人话|像人|自然一点|自然一些|生硬|机械感|真人|不.{0,4}像机器人)|(?:机器|人机)感|(?:去除|消除|减少|降低|改掉|删掉).{0,14}(?:机器|ai).{0,8}(?:痕迹|语气|腔|感)/,
-      evidence:/humaniz|去机器味|去ai味|去 ai 味|自然表达|摆脱模板化/,names:['humanizer-zh']},
+      stages:[/^humanizer zh\b|中文.{0,14}(?:去\s*ai\s*味|ai腔|改得自然)/,
+        /^humanizer\b|去机器味|去\s*ai\s*味|重写带ai腔|摆脱模板化/,/humaniz|自然表达/]},
     { id:'web-motion',request:[/站点|网站|页面|网页|界面|前端|frontend|website/,/动效|动感|按钮.{0,8}(?:反馈|动画)|页面切换|转场|微交互|motion|animation/],
       evidence:/ui animation|motion framer|css animation|page transition|web animation|微交互|网页动效|页面过渡|交互动效|状态过渡|界面.{0,8}(?:动效|动画)|按钮.{0,8}(?:反馈|动效)/,
       names:['web-animation-design','ui-animation','motion-framer','css-animation-skill'] },
@@ -115,9 +152,24 @@
         actions:/会议(?:纪要|记录).{0,18}(?:摘要|决定|决策|行动|待办)|(?:提取|总结).{0,18}(?:决定|决策|行动项|待办)|action items/
       },
       names:['lark-workflow-meeting-summary','lark-minutes'] },
+    { id:'video-edit',request:[/口播|采访|视频|短片|素材|片段/,/剪辑|剪掉|剪成|剪出|剪个|剪口播|剪视频|精剪|粗剪|去掉|删掉|剪一下|快剪|剪接|剪.{0,6}字幕|口播.{0,6}成片|口播.{0,6}字幕/],
+      exclude:/^(?!.*(?:字幕|成片)).*(?:口误|停顿|口头禅|重复|废话|空白|静音|卡顿)/,
+      stages:[/剪出.{0,8}字幕成片|剪辑.{0,10}导出成片|剪好带字幕的视频|剪辑.{0,10}字幕.{0,6}(?:导出|渲染)/,
+        /口播原片剪成|口播剪辑|口播可删片段|剪辑原视频|多素材视频剪辑|video editor/,
+        /给成片加同步字幕|给短片叠可读字幕/] },
+    { id:'video-cleanup',request:[/口播|录音|讲话|视频|对话|访谈|剪|删掉口误|去掉口误/,/口误|停顿|口头禅|重复|废话|静音片段|卡顿/],
+      stages:[/口播可删片段|口误.{0,8}停顿|口播.{0,10}删减|filler words/,/口播.{0,8}剪|剪.{0,8}口播|视频剪辑/] },
     { id:'video-captions',request:[/视频|短片|成片|口播|画面|video/,/字幕|文字.{0,12}(?:显示|同步)|(?:屏幕|画面).{0,12}(?:文字|台词)|captions?|subtitles?/],
       evidence:/captions overlay|(?:视频|字幕).{0,12}(?:加字幕|叠加字幕|生成字幕|合成进视频|合成字幕)|自动字幕|给.{0,12}加字幕|subtitle/,
       names:['remotion-captions','captions-overlay','krillinai-subtitle'] },
+    { id:'video-production',request:/(?:文案|文字|文本|脚本|稿子|剧本|故事|文章|分镜|镜头|图片|图文|素材).{0,18}(?:视频|成片|短片|出片|mp4)|(?:生成|合成|渲染|导出|制作|做成|做个|文生|图生).{0,8}(?:视频|成片|短片|mp4)|text to video/,
+      exclude:/(?:视频|短片).{0,10}(?:分镜|提示词|脚本|文案|配音|模板|教程|封面|素材|字幕|剪辑|总结|摘要|转写)(?!.*(?:视频|短片|成片|出片|mp4))|提示词$|prompt|反推|拆解|提取|转录|口播稿/,
+      stages:[/文案.{0,26}(?:渲染视频|动效视频|文字动效视频)|(?:从|把|将)(?:文案|文字|脚本|分镜|剧本).{0,14}(?:做成|制作|生成|转成).{0,10}(?:视频|成片)|(?:generate|create) videos? from (?:text|scripts?|storyboards?)/,
+        /渲染视频|制作.{0,12}(?:动效视频|动画短片)|制作短片.{0,24}mp4|原创动效视频|生成图片和视频|生成图或视频|text to video/,
+        /(?:制作|生成).{0,9}(?:宣传片|解说视频|讲解视频)|视频模板.{0,30}渲染/] },
+    { id:'video-storyboard',request:/分镜|storyboard|视频.{0,6}镜头脚本/,
+      exclude:/反推|拆解|复刻|剪辑|还原/,
+      stages:[/编写视频分镜|分镜脚本|撰写.{0,10}分镜|storyboard writer/,/写.{0,8}分镜提示词|分镜表|分镜方案|video storyboard/] },
     { id:'workflow-diagram',request:[/流程|步骤|过程|架构|审批|workflow/,/画.{0,5}图|流程图|结构图|架构图|图解|图示|可视化|diagram/],
       evidence:/流程图|架构图|思维导图|flowchart|mermaid|workflow diagram|architecture diagram/,
       names:['archify','mermaid','diagram-maker','diagram-design'] },
@@ -154,16 +206,31 @@
   };
   const broadTopics = [
     [/^(?:文件|办公)?文档$/, ['Word 编辑与修订','PDF 与扫描件','在线文档协作']],
-    [/^(?:短)?视频$/, ['视频剪辑','字幕与配音','AI 生成视频','拆解参考视频']],
+    [/^(?:短)?视频$/, ['分镜脚本','文案转视频','视频剪辑','字幕与配音','AI 生成视频','拆解参考视频']],
+    [/^(?:小?游戏|游戏开发|手游|game|games)$/, ['玩法策划','关卡设计','网页游戏','游戏引擎','游戏美术与音效']],
+    [/^(?:ppt|幻灯片|演示文稿|演示稿|powerpoint)$/, ['新建可编辑演示稿','修改已有幻灯片','演示文稿']],
+    [/^口播$/, ['口播稿','清理口误与停顿','视频剪辑','字幕与配音']],
     [/^(?:表|表格|电子表格|工作簿|excel)$/, ['清理与合并表格','制作图表','多维表格']]
   ];
   const topicEvidence = {
+    '玩法策划': /^game design\b|设计游戏玩法|游戏玩法设计|游戏策划案|游戏设计文档|核心玩法/,
+    '关卡设计': /^level design\b|关卡设计|关卡与世界|设计关卡/,
+    '网页游戏': /网页.{0,6}游戏|浏览器.{0,6}游戏|phaser game/,
+    '游戏美术与音效': /游戏.{0,6}(?:音效|音频|美术|模型)|角色动画/,
+    '分镜脚本': /分镜脚本|编写视频分镜|分镜提示词|storyboard writer/,
+    '文案转视频': /文案.{0,28}(?:动画|渲染视频|动效视频)|从文字.{0,15}制作视频/,
+    '视频剪辑': /剪辑原视频|口播剪辑|剪.{0,6}口播|视频剪辑/,
+    '口播稿': /口播.{0,6}稿|口播文案|短视频开头脚本/,
+    '清理口误与停顿': /口播可删片段|口误.{0,8}停顿/,
+    '新建可编辑演示稿': /可编辑\s*ppt|生成.{0,6}(?:幻灯片|演示文稿)|制作演示文稿/,
+    '修改已有幻灯片': /改现有ppt|修改已有|幻灯片编辑|修改现成.{0,6}ppt/,
     'Word 编辑与修订': /\bdocx\b|\bword\b.{0,18}(?:文档|编辑|排版|修订)|文字文档.{0,18}(?:批注|修订)/,
     'PDF 与扫描件': /\bpdf\b|\bocr\b|扫描.{0,8}(?:识别|文字)/,
     '清理与合并表格': /\bxlsx\b|(?:表格|excel|工作簿).{0,16}(?:清理|清洗|去重|汇总|合并)|(?:清理|清洗|合并).{0,10}(?:表格|工作表)/,
     '多维表格': /多维表|\blark base\b|\bairtable\b/
   };
   const directionCategories = {
+    '游戏引擎': /Unreal Engine|多引擎/,
     '网页界面': /网页\/App界面与UX评审|组件库与设计系统|无障碍与界面可用性/,
     '数据库设计': /数据库、SQL与存储|数据库与数据建模/,
     '演示文稿': /PPT制作与可编辑幻灯片|做PPT与数据图表/,
@@ -224,6 +291,8 @@
       titles, titleText:titles.join(' '), io, groups, category:phrase(skill.categoryV2), note:phrase(skill._note), identities,
       entry:normalize(skill.entryPath || skill.path || '') };
     doc.evidence=[name,doc.titleText,content,doc.tagText,original].join(' ');
+    doc.focus=phrase([name,doc.titleText,cardCopy?.output,skill.skillNotes?.output,skill.details?.output,skill.summaryClean,skill.purpose,cardCopy?.summary].filter(Boolean).join(' '));
+    doc.verified=skill.trustTier==='verified';
     doc.broadEvidence = doc.evidence + ' ' + groups;
     recordCache.set(skill,doc); return doc;
   }
@@ -264,17 +333,17 @@
   function compile(raw) {
     const q=normalize(raw);
     if(plans.has(q)) return plans.get(q);
-    const phraseQ=phrase(q), direct=identity(q), unframed=trimFrame(q);
+    const wording=taskWording(q), phraseQ=phrase(wording), direct=identity(q), unframed=trimFrame(wording);
     const broad=/^(?:建模|模型|models?|modeling|modelling)$/.test(unframed);
     const model=broad?null:modelSpecific.find(([re])=>re.test(phraseQ));
     const topicText = unframed.replace(/^(?:(?:弄|搞|处理|整理)(?:一下|下|一个|个|一点|点)?\s*)+/, '')
       .replace(/(?:方面|相关)(?:的)?(?:东西|工具|skill)?$/, '');
     const topic = broadTopics.find(([pattern])=>pattern.test(topicText))?.[1];
-    const task=tasks.find(x=>[].concat(x.request).every(pattern=>pattern.test(phraseQ)));
+    const task=tasks.find(x=>[].concat(x.request).every(pattern=>pattern.test(phraseQ)) && !x.exclude?.test(phraseQ));
     const terms = direct ? [] : [...new Set(queryParts(phrase(unframed)))].filter(t=>t&&!stop.has(t)&&!framing.has(t)&&
       (t.length>1||/^[cr]$/.test(t))).slice(0,24);
     const termsWithAliases=terms.map(t=>({t,words:equivalents.get(t) || [t],known:equivalents.has(t),generic:generic.has(t),platform:platforms.has(t)}));
-    const plan={q,text:phraseQ,direct,terms:termsWithAliases,broad,topic,model:model?.[1]||'',task,rawHan:hasHan(q),unframed:phrase(unframed),
+    const plan={q,text:phraseQ,exactText:phrase(q),direct,terms:termsWithAliases,broad,topic,model:model?.[1]||'',task,rawHan:hasHan(q),unframed:phrase(unframed),
       broadAction:/^(?:设计|自动化|分析|design|automation|analysis)$/.test(phrase(unframed))};
     if(plans.size>=64) plans.delete(plans.keys().next().value);
     plans.set(q,plan);return plan;
@@ -307,15 +376,16 @@
   }
   function exactScore(doc, plan) {
     if (plan.direct) return matchUrl(doc,plan.direct);
-    if (doc.rawName===plan.q || doc.id===plan.q || doc.name===plan.text) return 300;
+    if (doc.rawName===plan.q || doc.id===plan.q || doc.name===plan.exactText) return 300;
     if (/^[a-z\d.+-]+$/.test(plan.q) && doc.identities.some(row=>!row.path && row.repo?.endsWith('/'+plan.q))) return 270;
-    if (doc.titles.includes(plan.text)) return 240;
-    if (doc.variantNames.includes(plan.text)) return 220;
+    if (doc.titles.includes(plan.exactText)) return 240;
+    if (doc.variantNames.includes(plan.exactText)) return 220;
     return 0;
   }
-  function scoreEvidence(doc,plan,values,frequencies,size) {
+  function scoreEvidence(doc,plan,values,frequencies,size,stage) {
     if (!plan.text) return 0;
     const {terms,task} = plan;
+    if (stage<0) return 0;
     let hits=0, relevant=0, strong=0, anchor=0, total=0, weighted=0, strength=0, best=0, missingKeyword=false;
     for (const [index,term] of terms.entries()) {
       const value = values[index];
@@ -324,7 +394,8 @@
       const weight = term.generic ? 0.28 : specificity;
       const credible = value >= 3.9;
       total += weight * (frequencies[index] ? 1 : 0.48);
-      if (term.platform && !credible && !(task?.id === 'chart-data' && term.t === 'excel')) return 0;
+      if (term.platform && !credible && !(task?.id === 'chart-data' && term.t === 'excel') &&
+        !(task?.id === 'pdf-to-sheet' && ['pdf','excel'].includes(term.t))) return 0;
       if (!value && !hasHan(term.t) && !term.generic) missingKeyword = true;
       if (!value) continue;
       weighted += weight * (credible ? 1 : 0.45);
@@ -339,6 +410,13 @@
     const coverage = total ? weighted / total : 0;
     const measured = Math.min(strength,52)*(plan.rawHan ? 0.6 : 0.4);
     const p = plan.text;
+    if (task?.stages) {
+      if (task.id==='web-game' && ((/3d|三维/.test(p) && !/3d|三维/.test(doc.focus)) ||
+        (/2d|二维/.test(p) && !/2d|二维/.test(doc.focus)))) return 0;
+      // Stage order dominates lexical overlap. Verified copies win small
+      // differences within a stage, never a mismatch in the deliverable.
+      return 195 - stage*15 + (doc.verified ? 8 : 0) + coverage*4 + Math.min(measured,30)/10;
+    }
     const phraseHit = p.length >= 2 && (termHit(doc.evidence,p)||termHit(doc.note,p));
     const substantive = terms.some(term=>!term.generic);
     if (task && (!missingKeyword || plan.rawHan)) {
@@ -348,7 +426,7 @@
       const evidence = central || task.evidence.test(doc.evidence) || task.sources?.some(key=>doc.identities.some(row=>row.repo+'/'+doc.rawName===key));
       const recording = task.recorded?.request.test(p);
       if (knownName || evidence && (!recording || task.recorded.actions.test(doc.evidence))) {
-        return 135 + (knownName ? 17 : 0) + (knownName && task.names[0]===doc.rawName ? 6 : 0) +
+        return 135 + (knownName ? 17 : 0) + (knownName && task.names[0]===doc.rawName ? 6 : 0) + (doc.verified ? 10 : 0) +
         (central ? 8 : 0) + coverage*16 + measured + (phraseHit ? 8 : 0);
       }
       // A recording may need transcription first. Require evidence in primary
@@ -380,25 +458,39 @@
     const rows = skills.map(skill=>{
       const doc = documentFor(skill);
       const exact = exactScore(doc,plan);
-      return {skill,doc,exact,values:!plan.direct&&!plan.topic&&!exact ? termValues(doc,plan) : []};
+      const semantic = !plan.direct && !plan.topic && !exact;
+      // Reject unrelated stages before expanding aliases over long descriptions.
+      const stage = semantic && plan.task?.stages ? plan.task.stages.findIndex(pattern=>pattern.test(doc.focus)) : 0;
+      return {skill,doc,exact,stage,values:semantic && stage>=0 ? termValues(doc,plan) : []};
     });
     const frequencies = new Uint32Array(plan.terms.length);
     // Relative rarity is derived from the actual listing, including uncatalogued
     // task wording. Generic terms cannot establish relevance on their own.
     for(const {values} of rows) values.forEach((value,index)=>{ if (value >= 3.9) frequencies[index]++; });
     const size = rows.length || 1;
-    return rows.map(({skill,doc,exact,values})=>({skill,value:plan.q ? exact || (plan.topic ?
-      Number(plan.topic.some(label=>matchesTopic(skill,label))) * 80 : !plan.direct ? scoreEvidence(doc,plan,values,frequencies,size) : 0) : 1}));
+    return rows.map(({skill,doc,exact,stage,values})=>({skill,value:plan.q ? exact || (plan.topic ?
+      Number(plan.topic.some(label=>matchesTopic(skill,label))) * 80 : !plan.direct ? scoreEvidence(doc,plan,values,frequencies,size,stage) : 0) : 1}));
   }
   function score(skill,query){ return rankScored([skill],compile(query))[0].value; }
   function rank(skills,query){
     const plan = compile(query);
     const matches = rankScored(skills,plan).filter(row=>row.value>0)
-      .sort((a,b)=>b.value-a.value || (b.skill.trustRank||0)-(a.skill.trustRank||0));
+      .sort((a,b)=>b.value-a.value || Number(b.skill.trustTier==='verified')-Number(a.skill.trustTier==='verified') || (b.skill.trustRank||0)-(a.skill.trustRank||0));
     // A named Skill or repository should not accumulate unrelated prose hits.
     const exact = !plan.direct && matches[0]?.value >= 270 && /^[\w.+-]+$/.test(plan.q);
     const cutoff = exact ? 220 : plan.task && matches[0]?.value >= 135 ? 120 : 0;
-    return matches.filter(row=>row.value>=cutoff).map(row=>row.skill);
+    const results=matches.filter(row=>row.value>=cutoff).map(row=>row.skill);
+    // Offer different tools before alternate sources for the same named task.
+    if (plan.task && !exact && !plan.direct) {
+      const names=new Set(), first=[], others=[];
+      for(const skill of results){
+        const name=documentFor(skill).name;
+        (names.has(name) ? others : first).push(skill);
+        names.add(name);
+      }
+      return first.concat(others);
+    }
+    return results;
   }
   function inDirection(skill,id){
     if(!id) return true;
@@ -412,7 +504,7 @@
     return id==='sub:'+skill.categoryV2+' / '+skill.subcategoryV2;
   }
   function matchesTopic(skill,label){
-    return Boolean(directionCategories[label]?.test(skill.subcategoryV2) || topicEvidence[label]?.test(documentFor(skill).evidence));
+    return Boolean(directionCategories[label]?.test(skill.subcategoryV2) || topicEvidence[label]?.test(documentFor(skill).focus));
   }
   function directions(matched,query){
     const p=compile(query);
@@ -446,7 +538,11 @@
     return labels.map(label=>({id:'topic:'+label,label,count:skills.filter(skill=>matchesTopic(skill,label)).length})).filter(item=>item.count);
   }
   function needsClarification(query){
-    return /^(?:我(?:想|要|需要)?|想|请|给我|能不能|有没有|帮我|帮忙|帮个忙|找个|找点|找|一个|个|工具|技能|skill|做个|弄|搞|处理|事情|事|这个|东西|一下|得|更好|好用|用点)+$/.test(phrase(query).replace(/\s+/g,''));
+    return /^(?:我(?:想|要|需要)?|想|请|给我|能不能|有没有|帮帮我|帮我|帮忙|帮个忙|找个|找点|找|一个|个|工具|技能|skill|做[个点些]|弄[点些]?|搞[点些]?|处理|事情|事|这个|东西|一下|得|更好|好用|用点)+$/.test(phrase(query).replace(/\s+/g,''));
   }
-  globalThis.ScoutSearch=Object.freeze({rank,score,directions,inDirection,needsClarification,setOriginalDescriptions});
+  function taskId(query) {
+    const plan=compile(query);
+    return plan.direct || plan.topic ? '' : plan.task?.id || '';
+  }
+  globalThis.ScoutSearch=Object.freeze({rank,score,directions,inDirection,needsClarification,setOriginalDescriptions,taskId});
 })();

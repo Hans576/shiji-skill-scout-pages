@@ -11,6 +11,9 @@ const DAY = 24 * HOUR;
 const HISTORY_REQUESTS = 25;
 const QUALITY_SCHEMA = 3;
 const SKILL_PATH_WINDOW = 500;
+const LARGE_PATHS = 100;
+const CHECK_SLOTS = {first:12, regular:10, large:6, refresh:7};
+const TRACK_SLOTS = {first:24, regular:24, large:14, refresh:18};
 const LIMITS = { requests: 430, catalogRepos: 180, trackedRepos: 80, newRepos: 42, checksPerRun: 35, visible: 58 };
 const IDENTITY = /^[a-z0-9-]{1,39}\/[a-z0-9_.-]{1,100}$/i;
 const SKILL_PATH = /^(?:(?:\.?(?:[a-z0-9_][a-z0-9_. -]*))\/)*SKILL\.md$/i;
@@ -336,17 +339,53 @@ function catalogPathsFor(repo, catalogSkillPaths) {
     .filter(path=>SKILL_PATH.test(path) && !SKIP_PATH.test(path));
 }
 
+// Repository ids survive renames. Paths are case-sensitive. Do not include commit, stars or title.
+function entryId(repo, entryPath) {
+  return 'gh-radar-' + createHash('sha256').update(repo.id + ':' + entryPath).digest('hex').slice(0,24);
+}
+
+function originalDate(value, now) {
+  const date = typeof value === 'string' && Date.parse(value);
+  return Number.isFinite(date) && date > 0 && date <= now ? new Date(date).toISOString() : null;
+}
+
+function recentDate(item, now) {
+  const time = Date.parse(item.firstDiscoveredAt);
+  return time <= now && time > now - 7*DAY ? time : 0;
+}
+
+function priorityEntry(a,b,now) {
+  return recentDate(b,now)-recentDate(a,now) || compareEntries(a,b);
+}
+
+// This small ledger outlives both the 12-entry shortlist and the 10-day repository cache.
+// Null is an existing path of unknown age. Never infer a first discovery from checked or pushedAt.
+function discoveryLedger(state,previous,now) {
+  const ledger = {...state.firstSeenBySkill};
+  if (!state.firstSeenBySkill) {
+    for (const row of Object.values(previous)) {
+      if (!row.repo) continue;
+      for (const entry of [...(row.entries || []),...(row.checkpoint?.accepted || [])]) {
+        const id = entryId(row.repo,entry.path);
+        ledger[id] = ledger[id] || originalDate(entry.firstDiscoveredAt,now);
+      }
+    }
+  }
+  return ledger;
+}
+
+function cacheValid(row,now) {
+  if (row.checkpoint || row.checkedPush !== row.repo.pushedAt || row.queueSchema !== QUALITY_SCHEMA) return false;
+  return row.incomplete ? Boolean(row.coverageExhausted) : Boolean(row.checked && now-row.checked < 3*DAY);
+}
+
 // Keep the pending window bounded and the ordering fixed for the pinned commit.
-export async function checkEntries(api, repo, previous, now, catalogSkillPaths) {
+export async function checkEntries(api, repo, previous, now, catalogSkillPaths, ledger = {}) {
   const old = previous.checkpoint;
   if (old?.retryAt > now) return { ...previous, waiting:true };
   const sameRevision = previous.checkedPush === repo.pushedAt && previous.queueSchema === QUALITY_SCHEMA;
-  if (!old && previous.incomplete && previous.coverageExhausted && sameRevision) {
-    return { ...previous, cached:true };
-  }
-  if (!old && sameRevision && previous.checked && !previous.incomplete && now - previous.checked < 3*DAY) {
-    return { ...previous, cached:true };
-  }
+  if (cacheValid({...previous,repo},now)) return {...previous,cached:true};
+  const tracking = previous.discoveryTracked ?? !(previous.checked || old?.commit);
   let checkpoint = old || null;
   if (checkpoint?.commit) checkpoint = {...checkpoint, pending:[...checkpoint.pending], accepted:[...checkpoint.accepted]};
   if (!checkpoint && sameRevision && previous.incomplete && previous.entries?.[0]?.commit) {
@@ -383,6 +422,7 @@ export async function checkEntries(api, repo, previous, now, catalogSkillPaths) 
     checkpoint = {...checkpoint,commit,treeSha,pushedAt:pinnedCommit ? checkpoint.pushedAt : repo.pushedAt,
       readme:tree.some(v => v.type === 'blob' && /^readme(?:\.[a-z0-9]+)?$/i.test(v.path)), preferred,pending,
       accepted:checkpoint?.accepted || [],nextPath:offset+pending.length,totalPaths:all.length,
+      fullScan:!offset || Boolean(checkpoint?.fullScan),
       attempt:0,retryAt:0,incomplete:treeResponse.data.truncated === true};
   }
   const pending = checkpoint.pending;
@@ -398,14 +438,31 @@ export async function checkEntries(api, repo, previous, now, catalogSkillPaths) 
     }
     const text = Buffer.from(source.data.content, 'base64').toString('utf8');
     const evidence = inspectSkill(text,repo,entry.path,{license:repo.license,readme:checkpoint.readme});
-    if (evidence) checkpoint.accepted.push({...evidence,path:entry.path,commit:checkpoint.commit,blob:entry.sha || source.data.sha});
+    if (evidence) {
+      const id = entryId(repo,entry.path);
+      const verifiedAt = new Date(now).toISOString();
+      if (!Object.hasOwn(ledger,id)) {
+        const known = catalogSkillPaths.get(repo.slug + ':' + entry.path) ||
+          previous.entries?.find(item=>item.path === entry.path);
+        // Earlier collectors kept only the top 12 paths. Baseline a complete legacy scan first.
+        ledger[id] = known ? originalDate(known.firstDiscoveredAt,now) : tracking ? verifiedAt : null;
+      }
+      checkpoint.accepted.push({...evidence,path:entry.path,commit:checkpoint.commit,blob:entry.sha || source.data.sha,
+        verifiedAt,firstDiscoveredAt:originalDate(ledger[id],now)});
+    }
   }
   checkpoint.pending.push(...deferred);
-  checkpoint.accepted = checkpoint.accepted.sort(compareEntries).slice(0,12);
+  // Reserve a place for a genuinely new path even in a large repository of higher-scoring old files.
+  const newest = checkpoint.accepted.filter(entry=>entry.recognizedLicense && recentDate(entry,now))
+    .sort((a,b)=>priorityEntry(a,b,now))[0];
+  const best = checkpoint.accepted.sort(compareEntries).slice(0,12);
+  if (newest && !best.includes(newest)) best[best.length-1]=newest;
+  checkpoint.accepted = best;
   const checked = checkpoint.accepted.length || !checkpoint.pending.length ? now : previous.checked;
   const entries = checkpoint.accepted.length || !checkpoint.pending.length ? checkpoint.accepted : previous.entries || [];
   const hasPending = checkpoint.pending.length > 0 || hasUnloadedPaths();
   const result = {checked,checkedPush:checkpoint.pushedAt,entries,queueSchema:QUALITY_SCHEMA,
+    discoveryTracked:Boolean(tracking || (checkpoint.fullScan && !hasPending && !checkpoint.incomplete)),
     incomplete:checkpoint.incomplete,coverageExhausted:Boolean(checkpoint.incomplete && !hasPending),checkpoint:hasPending ? checkpoint : null};
   if (failed) return retry(checkpoint,result);
   if (result.checkpoint) {checkpoint.attempt=0;checkpoint.retryAt=0;}
@@ -414,7 +471,7 @@ export async function checkEntries(api, repo, previous, now, catalogSkillPaths) 
 
 function rowFrom(repo, entry, checked, observed, matchByPath, catalog) {
   const known = matchByPath.get(repo.slug + ':' + entry.path);
-  const stableId = 'gh-radar-' + createHash('sha256').update(repo.id + ':' + entry.path).digest('hex').slice(0,24);
+  const stableId = entryId(repo,entry.path);
   const validCategory = known?.categoryV2 && catalog.categories?.includes(known.categoryV2);
   const category = validCategory ? known.categoryV2 : '待分类';
   const subcategories = catalog.subcategories?.[category] || [];
@@ -427,7 +484,8 @@ function rowFrom(repo, entry, checked, observed, matchByPath, catalog) {
     summaryClean:safeKnown ? summary : entry.summary,
     sourceUrl, entryPath:entry.path, repo:repo.slug, stars:repo.stars,
     starsSampledAt:new Date(observed).toISOString(), updatedAt:repo.pushedAt,
-    verifiedAt:new Date(checked).toISOString(), qualityScore:entry.quality, evidence:entry.verification,
+    verifiedAt:originalDate(entry.verifiedAt,checked) || new Date(checked).toISOString(),
+    firstDiscoveredAt:originalDate(entry.firstDiscoveredAt,checked), qualityScore:entry.quality, evidence:entry.verification,
     details:{purpose:entry.summary,...entry.details},
     qualityTier:qualityTier(entry.verification), _repoId:repo.id,
     trustTier:'github', trustRank:2, trustLabel:'资料已核对 · 未实测',
@@ -435,10 +493,89 @@ function rowFrom(repo, entry, checked, observed, matchByPath, catalog) {
     variants:[], tags:[] };
 }
 
+function queueFor(row) {
+  const job = row.checkpoint;
+  if (!job) return row.checked || row.verifyWanted===false ? 'refresh' : 'first';
+  const size = job.totalPaths ?? (job.incomplete ? SKILL_PATH_WINDOW : job.pending?.length || 0);
+  return size >= LARGE_PATHS ? 'large' : 'regular';
+}
+
+function oldest(a,b) {
+  return (a.lastCheckedAttempt || 0)-(b.lastCheckedAttempt || 0) ||
+    (a.queuedAt || a.observe)-(b.queuedAt || b.observe) || (b.nowInterest || 0)-(a.nowInterest || 0) ||
+    b.repo.stars-a.repo.stars || a.repo.id-b.repo.id;
+}
+
+// Allocate distinct slots, then lend unused slots round-robin. A large checkpoint stays
+// eligible but cannot take an ordinary or first-check slot while that queue is busy.
+function allocate(rows,slots,limit,now) {
+  const lanes = Object.fromEntries(Object.keys(slots).map(lane=>[lane,[]]));
+  for (const row of rows) {
+    if (row.checkpoint?.retryAt > now) continue;
+    lanes[queueFor(row)].push(row);
+  }
+  for (const list of Object.values(lanes)) list.sort(oldest);
+  lanes.refresh.sort((a,b)=>Number(!!cacheValid(a,now))-Number(!!cacheValid(b,now)) || oldest(a,b));
+  const first = lanes.first;
+  const reserve = Math.floor(slots.first / 3);
+  const small = first.filter(row=>row.repo.stars <= 500).slice(0,reserve);
+  const popular = first.filter(row=>row.repo.stars > 500).slice(0,reserve);
+  lanes.first = [...new Set([...small,...popular,...first])];
+  const picked = [], used = {first:0,regular:0,large:0,refresh:0};
+  for (let pass=0;pass<2;pass++) {
+    let moved = true;
+    while (picked.length<limit && moved) {
+      moved = false;
+      for (const [lane,list] of Object.entries(lanes)) {
+        if (picked.length===limit || !list.length || (!pass && used[lane]>=slots[lane])) continue;
+        picked.push(list.shift());
+        used[lane]++;
+        moved=true;
+      }
+    }
+  }
+  return {picked,used};
+}
+
+export function planChecks(rows,now) {
+  return allocate(rows.filter(row=>!cacheValid(row,now)),CHECK_SLOTS,LIMITS.checksPerRun,now);
+}
+
+export function pickRadarCards(ranked,now,shown = {}) {
+  const picked = new Map();
+  const take = (list,limit)=>{
+    for (const card of list.slice(0,limit)) if (picked.size<LIMITS.visible) picked.set(card.repo,card);
+  };
+  const latest = ranked.filter(card=>recentDate(card,now))
+    .sort((a,b)=>recentDate(b,now)-recentDate(a,now) ||
+      (shown[a.id] || 0)-(shown[b.id] || 0) || a.repo.localeCompare(b.repo));
+  const high = [...ranked].sort((a,b)=>b.stars-a.stars);
+  const history = ranked.filter(card=>card.starHistory?.added > 0).sort((a,b)=>b.starHistory.added-a.starHistory.added);
+  const rising = ranked.filter(card=>card.growth > 0);
+  const niche = nicheCandidates(ranked);
+  take(rising,18);
+  take(history,8);
+  take(niche,10);
+  take(high,10);
+  // Preserve a fresh front row and give previously unseen paths in the past week a turn.
+  take(latest,8);
+  const unseen = latest.filter(item=>!shown[item.id] && !picked.has(item.repo));
+  take(unseen,4);
+  take(latest,12);
+  // Overlap and empty lists free capacity, never send a second card from the same repository.
+  take(rising,30);
+  take(history,15);
+  take(niche,12);
+  take(ranked,ranked.length);
+  return [...picked.values()];
+}
+
 export async function collectRadar({ token, catalog, state, old, now = Date.now(), api = makeGitHub(token) }) {
   const repositories = new Map(), sampled = new Set(), paths = new Map(), knownRepos = new Map();
   const lanes = new Map(), lanesSucceeded = [];
   const previous = state.repositories && typeof state.repositories === 'object' ? state.repositories : {};
+  const firstSeenBySkill = discoveryLedger(state,previous,now);
+  const searchPages = {...state.searchPages};
   for (const item of catalog.skills) {
     const key = catalogIdentity(item);
     if (key) paths.set(key.join(':'),item);
@@ -448,11 +585,14 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
   // Sequential Search requests respect GitHub's separate, smaller search allowance.
   const cutoff = new Date(now - 90 * DAY).toISOString().slice(0,10);
   for (const [lane, query, sort] of QUERIES) {
+    // One query per lane, cycling the first four result pages while retaining the top-star anchor.
+    const page = lane==='community-high' ? 1 : searchPages[lane] || 1;
     const result = await api.json('/search/repositories?' + new URLSearchParams({
       q:query + ' is:public archived:false fork:false pushed:>=' + cutoff,
-      sort, order:'desc', per_page:'25'
+      sort, order:'desc', per_page:'25',page:String(page)
     }));
     if (!result.ok || !Array.isArray(result.data?.items)) continue;
+    searchPages[lane] = lane!=='community-high' && page < 4 && result.data.total_count > page*25 ? page+1 : 1;
     lanesSucceeded.push(lane);
     lanes.set(lane,result.data.items.map(r=>canonicalRepo(r)).filter(Boolean));
   }
@@ -467,11 +607,8 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
       if (discovered.size >= LIMITS.newRepos) break;
     }
   }
-  const tracked = Object.values(previous).filter(e=>e.repo && e.observe && e.observe > now - 10*DAY)
-    .sort((a,b)=> Number(Boolean(b.checkpoint && b.checkpoint.retryAt <= now))-Number(Boolean(a.checkpoint && a.checkpoint.retryAt <= now)) ||
-      Number(Boolean(b.verifyWanted && !b.checked))-Number(Boolean(a.verifyWanted && !a.checked)) ||
-      Number(Boolean(b.entries?.length))-Number(Boolean(a.entries?.length)) ||
-      ((b.nowInterest || 0)-(a.nowInterest || 0)) || (a.observe-b.observe)).slice(0,LIMITS.trackedRepos);
+  const tracked = allocate(Object.values(previous).filter(row=>row.repo && row.observe > now-10*DAY &&
+    !repositories.has(row.repo.id)),TRACK_SLOTS,LIMITS.trackedRepos,now).picked;
   const trackedRepoIds = new Set(tracked.map(x=>x.repo.id));
   const reposWithSkillPaths = new Set([...paths.keys()].map(key=>key.split(":")[0]));
   const remaining = [...knownRepos.entries()].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0]));
@@ -488,9 +625,11 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
   for (const repo of repositories.values()) delete metadataRetry[repo.slug];
   const due = Object.entries(metadataRetry).filter(([,entry])=>entry.nextAt <= now)
     .sort(([,a],[,b])=>a.nextAt-b.nextAt).slice(0,24).map(([slug])=>slug);
+  // Leave enough headroom for up to two tree requests and three blobs per initial check.
+  const metadataLimit = Math.max(0,LIMITS.requests - (api.stats().requests || 0) - HISTORY_REQUESTS - 5*LIMITS.checksPerRun);
   const lookup = [...new Set([...due,...tracked.map(x=>x.repo.slug),...priority.slice(0,LIMITS.catalogRepos)])]
     .filter(slug=>!metadataRetry[slug] || metadataRetry[slug].nextAt <= now)
-    .filter(slug=> ![...repositories.values()].some(r=>r.slug === slug));
+    .filter(slug=> ![...repositories.values()].some(r=>r.slug === slug)).slice(0,metadataLimit);
   const unavailable = new Set();
   await mapBounded(lookup,4,async slug => {
     const raw = await api.json('/repos/' + slug);
@@ -510,6 +649,14 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     else unavailable.add(slug);
   });
 
+  // A recovered published snapshot is also evidence that a path was already known.
+  const repoBySlug = new Map([...repositories.values()].map(repo=>[repo.slug,repo]));
+  for (const card of old?.items || []) {
+    const repo = repoBySlug.get(card.repo);
+    if (!repo || !card.entryPath) continue;
+    const key = entryId(repo,card.entryPath);
+    if (!Object.hasOwn(firstSeenBySkill,key)) firstSeenBySkill[key]=originalDate(card.firstDiscoveredAt,now);
+  }
   const currentState = {};
   for (const [id, prev] of Object.entries(previous)) {
     if (prev.observe > now - 10 * DAY && !unavailable.has(prev.repo?.slug)) currentState[id] = prev;
@@ -518,7 +665,7 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     const prev = previous[id] || {};
     const points = timeline(prev.points,repo.stars,now);
     const compare = growthFor(points,now);
-    currentState[id] = { ...prev, repo, observe:now, points,
+    currentState[id] = { ...prev, repo, observe:now, points,queuedAt:prev.queuedAt || prev.observe || now,
       verifyWanted:Boolean(prev.verifyWanted || discovered.has(id)),
       nowInterest:compare?.aboveThreshold ? compare.growth : 0 };
   }
@@ -527,28 +674,12 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     return (discovered.has(r.id) || trackedRepoIds.has(r.id) || reposWithSkillPaths.has(r.slug) || row.checkpoint || row.verifyWanted) &&
       !(row.checkpoint?.retryAt > now);
   });
-  const rankedChecks = eligible.sort((a,b) => {
-    const x = currentState[a.id], y = currentState[b.id];
-    const xNeed = !x.checked || x.checkedPush !== a.pushedAt || x.queueSchema !== QUALITY_SCHEMA;
-    const yNeed = !y.checked || y.checkedPush !== b.pushedAt || y.queueSchema !== QUALITY_SCHEMA;
-    const hasOldFormat = row=>row.entries?.some(entry=>entry.verification?.schema !== QUALITY_SCHEMA);
-    return Number(yNeed)-Number(xNeed) || (x.lastCheckedAttempt||0)-(y.lastCheckedAttempt||0) ||
-      Number(Boolean(hasOldFormat(y)))-Number(Boolean(hasOldFormat(x))) ||
-      (y.nowInterest||0)-(x.nowInterest||0) || (x.checked||0)-(y.checked||0) || b.stars-a.stars;
-  });
-  const unchecked = rankedChecks.filter(repo=>{
-    const row = currentState[repo.id];
-    return row.verifyWanted && !row.checked && !row.checkpoint;
-  });
-  const smallUnchecked = unchecked.filter(repo=>repo.stars <= 500).slice(0,4);
-  const newSources = [...new Set([...smallUnchecked,...unchecked])].slice(0,12);
-  const continuing = rankedChecks.filter(repo=>currentState[repo.id].checkpoint)
-    .sort((a,b)=>(currentState[a.id].lastCheckedAttempt || 0)-(currentState[b.id].lastCheckedAttempt || 0)).slice(0,16);
-  const newAndOld = [...new Set([...continuing,...newSources,...rankedChecks])].slice(0,LIMITS.checksPerRun);
+  const plan = planChecks(eligible.map(repo=>currentState[repo.id]),now);
+  const newAndOld = plan.picked.map(row=>row.repo);
   let checksFailed=0, cacheHits=0, checksLimited=0, resumedChecks=0, recoveredChecks=0;
   await mapBounded(newAndOld,3,async repo=>{
     const row = currentState[repo.id];
-    const result = await checkEntries(api,repo,row,now,paths);
+    const result = await checkEntries(api,repo,row,now,paths,firstSeenBySkill);
     if (row.checkpoint && !result.failed && !result.waiting) {
       resumedChecks++;
       if (row.checkpoint.attempt > 0) recoveredChecks++;
@@ -572,7 +703,7 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     // Avoid presenting data for archived/missing projects and label prior samples as such.
     if (!checked || now-checked > 10*DAY || now-observe > 3*DAY) continue;
     const day1 = growthFor(points,now), days7 = growthFor(points,now,7*DAY);
-    const entry = row.entries?.filter(v=>v.recognizedLicense).sort(compareEntries)[0];
+    const entry = row.entries?.filter(v=>v.recognizedLicense).sort((a,b)=>priorityEntry(a,b,now))[0];
     // Confirmed licensing is a recommendation gate. Missing licenses never imply permission.
     if (!entry) continue;
     if (sampled.has(repo.id)) {
@@ -596,37 +727,34 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
   const ranked = entries.sort((a,b)=>(b.growth || 0)-(a.growth || 0) ||
     Number(b.qualityTier === 'practical') - Number(a.qualityTier === 'practical') || b.stars-a.stars);
   const history = await attachStarHistory(api,ranked,currentState,now);
-  const picked = new Map();
-  for (const card of ranked.filter(x=>x.growth > 0).slice(0,30)) picked.set(card.repo,card);
-  const historyLeaders = ranked.filter(card=>card.starHistory?.added > 0)
-    .sort((a,b)=>b.starHistory.added-a.starHistory.added);
-  for (const card of historyLeaders.slice(0,15)) picked.set(card.repo,card);
-  for (const card of nicheCandidates(ranked).slice(0,12)) picked.set(card.repo,card);
-  for (const card of ranked) {
-    if (picked.size >= LIMITS.visible) break;
-    if (!picked.has(card.repo)) picked.set(card.repo,card);
-  }
+  const shown = Object.fromEntries(Object.entries(state.shown || {}).filter(([,time])=>time>now-7*DAY && time<=now));
+  const picked = pickRadarCards(ranked,now,shown);
+  for (const card of picked) if (recentDate(card,now)) shown[card.id]=now;
   const stats = api.stats();
   const importantFailures = Object.entries(stats.errors).filter(([reason])=>!['github_404','github_410','github_301'].includes(reason));
   const status = !sampled.size ? 'stale' : (lanesSucceeded.length !== QUERIES.length || importantFailures.length || checksFailed ? 'partial' : 'ok');
   const backlog=Object.values(currentState).filter(r=>r.checkpoint);
-  const coverage = { ...stats, pendingVerification:backlog.length, metadataRecovered, resumedChecks, recoveredChecks,
+  const coverage = { ...stats, checkAllocation:plan.used,largePathThreshold:LARGE_PATHS,
+    pendingLarge:backlog.filter(row=>queueFor(row)==='large').length,
+    visibleFirstDiscoveries7d:picked.filter(card=>recentDate(card,now)).length,
+    pendingVerification:backlog.length, metadataRecovered, resumedChecks, recoveredChecks,
     retryPending:backlog.filter(r=>r.checkpoint.attempt>0).length+Object.keys(metadataRetry).length,
     pendingSkillPaths:backlog.reduce((n,r)=>n+(r.checkpoint.pending?.length || 0)+
       Math.max(0,(r.checkpoint.totalPaths || 0)-(r.checkpoint.nextPath || 0)),0), discoveryLanes:lanesSucceeded.length, totalLanes:QUERIES.length, repositoriesSampled:sampled.size,
     catalogRepositories:knownRepos.size, repositoriesInspected:newAndOld.length-cacheHits, cachedChecks:cacheHits,
     limitedPathChecks:checksLimited, failedChecks:checksFailed, checkedEntries:entries.length, baselines24h, baselines7d,
     risingMode:'repository_net_stars', minimumGrowth:'24h±4h, max(5,ceil(sqrt(priorStars)/4))', history, quality };
-  const output = { items:[...picked.values()], sampledAt:new Date(now).toISOString(), stars, starTimes, status,
+  const output = { items:picked, sampledAt:new Date(now).toISOString(), stars, starTimes, status,
     risingAvailable:baselines24h > 0, coverage };
   if (status === 'stale' && old?.sampledAt) {
     return { state:{...state,metadataRetry}, output:{ ...old, status:'stale', attemptedAt:output.sampledAt, coverage } };
   }
-  if (!picked.size && old?.items?.length) {
-    return {state:{...state,version:1,repositories:currentState,metadataRetry},
+  const nextState = {...state,version:1,repositories:currentState,metadataRetry,firstSeenBySkill,searchPages,shown};
+  if (!picked.length && old?.items?.length) {
+    return {state:nextState,
       output:{...old,status:'stale',attemptedAt:output.sampledAt,coverage}};
   }
-  return { state:{ ...state, version:1, repositories:currentState, metadataRetry }, output };
+  return {state:nextState,output};
 }
 
 async function main() {

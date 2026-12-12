@@ -72,6 +72,8 @@ test('recognizes broad video, document and spreadsheet requests before choosing 
     assert.equal(results.filter(skill=>inDirection(skill,choice.id)).length,choice.count);
   }
   assert.equal(needsClarification('我想找个工具帮个忙！'),true);
+  assert.equal(needsClarification('帮我做点东西'),true);
+  assert.equal(needsClarification('帮我做点视频字幕'),false);
   assert.equal(needsClarification('pkvz049tz782不存在'),false);
 });
 
@@ -85,5 +87,68 @@ test('includes original descriptions loaded after the first search', () => {
     assert.ok(score(skill,query) > 0);
   } finally {
     setOriginalDescriptions({});
+  }
+});
+
+test('matches the requested stage for slides, video production, captions and editing', () => {
+  const cases = [
+    ['ppt-master', ['做一份可编辑的 PPT','做一份能改的幻灯片','帮我做个汇报PPT','把提案做成汇报幻灯片']],
+    ['pptx', ['修改已有 PPT','改一下现有幻灯片的演讲者备注']],
+    ['phaser-game-agent', ['帮我做一个网页小游戏','我想做一款在线小游戏','线上小游戏']],
+    ['game-design', ['游戏策划','给我想个游戏玩法','没想好游戏玩法','玩法设计']],
+    ['level-design', ['设计游戏关卡','游戏关卡设计']],
+    ['remotion-captions', ['给视频自动加字幕']],
+    ['video-use', ['口播剪辑','剪口播加字幕','口播字幕剪辑','把口播的停顿剪掉，再加字幕导出成片']],
+    ['chengfeng-cut', ['帮我把口播里的停顿和口误剪掉','口播去掉口头禅']],
+    ['hyperframes', ['把文案做成视频','按分镜生成视频成片','文案生成视频']],
+    ['humanizer-zh', ['去AI味','去 AI 味','去掉ＡＩ腔','把这篇文章改得像人写的']]
+  ];
+  for (const [name,queries] of cases) for (const q of queries) {
+    const first=rank(catalog,q)[0];
+    assert.equal(first?.name,name,q);
+    assert.equal(first.trustTier,['game-design','level-design'].includes(name) ? 'github' : 'verified',q);
+  }
+  assert.deepEqual(rank(catalog,'去 AI 味'),rank(catalog,'去AI味'));
+  assert.match(rank(catalog,'分镜脚本')[0]?.name,/storyboard/);
+  assert.match(rank(catalog,'反推视频分镜提示词')[0]?.name,/video-prompt-reverse|video-to-prompt/);
+});
+
+test('game planning beats engine configuration, including when more specialized skills are added', () => {
+  const entries = [
+    {name:'game-design',titleZh:'设计游戏玩法和核心循环'},
+    {name:'game-design-document',titleZh:'编写游戏设计文档'},
+    {name:'level-design',titleZh:'设计游戏关卡的难度和节奏'}
+  ];
+  for (const [q,expected] of [['游戏策划','game-design'],['给我想个游戏玩法','game-design'],
+    ['玩法设计','game-design'],['设计游戏关卡','level-design'],['写游戏设计文档','game-design-document']]) {
+    const matches=rank(catalog,q);
+    assert.ok(!matches.some(skill=>/unreal-engine-official|awesome-gamedev-agent-skills|game-art-direction/.test(skill.name)),q);
+    assert.equal(rank([...catalog,...entries],q)[0]?.name,expected,q);
+  }
+  assert.equal(rank(catalog,'用 Godot 设计游戏玩法')[0]?.name,'godot-skills');
+  assert.match(rank(catalog,'3D 网页游戏')[0]?.name,/threejs-game-skills|guizang-game-skill/);
+});
+
+test('separates table extraction from workbook creation and prefers a direct converter when available', () => {
+  for (const q of ['把 PDF 转成 Excel','PDF转Excel','PDF 到 Excel','把 PDF 账单里的数据整理成工作簿']) {
+    const matches=rank(catalog,q);
+    assert.deepEqual(Array.from(matches.slice(0,2),s=>[s.name,s.trustTier]),[['pdf','verified'],['xlsx','verified']],q);
+    const converter={name:'convert-tables',titleZh:'将 PDF 表格直接转换成 Excel 工作簿'};
+    const input=[...catalog,converter];
+    assert.equal(rank(input,q)[0],converter,q);
+  }
+  assert.notEqual(context.ScoutSearch.taskId('Excel 转成 PDF'),'pdf-to-sheet');
+});
+
+test('broad searches offer stage filters with matching counts', () => {
+  for(const [q,labels] of [['游戏',['玩法策划','关卡设计','网页游戏']],['视频',['分镜脚本','文案转视频','视频剪辑']],
+    ['PPT',['新建可编辑演示稿','修改已有幻灯片']]]) {
+    const results=rank(catalog,q);
+    const choices=directions(results,q);
+    for (const label of labels){
+      const choice=choices.find(row=>row.label===label);
+      assert.ok(choice?.count,label);
+      assert.equal(results.filter(skill=>inDirection(skill,choice.id)).length,choice.count,label);
+    }
   }
 });
