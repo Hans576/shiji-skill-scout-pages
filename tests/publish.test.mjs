@@ -9,6 +9,17 @@ const steps = deploy.split(/^      - /m).slice(1);
 const step = id => steps.find(block=>block.includes('\n        id: '+id+'\n'));
 const shell = block => block.split('        run: |\n')[1].replace(/^          /gm,'');
 
+test('only the verified temporary Pages directory is uploaded', () => {
+  const blocks = collect.split(/^      - /m);
+  const pack = blocks.find(block => block.includes('id: pack\n'));
+  const upload = blocks.find(block => block.includes('id: artifact\n'));
+  assert.ok(blocks.indexOf(pack) > blocks.findIndex(block => block.includes('--publish-radar')));
+  assert.ok(blocks.indexOf(upload) > blocks.indexOf(pack));
+  for (const block of [pack,upload]) assert.match(block,/if: steps\.crawl\.outputs\.publish == 'true'/);
+  assert.ok(pack.includes('node scripts/pack-site.mjs "$RUNNER_TEMP/shiji-pages"'));
+  assert.ok(upload.includes('path: ${{ runner.temp }}/shiji-pages'));
+});
+
 test('one Pages artifact and at most one retry before the common readback and record steps', () => {
   assert.equal((source.match(/uses: actions\/upload-pages-artifact@/g)||[]).length,1);
   assert.equal((source.match(/uses: actions\/deploy-pages@/g)||[]).length,2);
@@ -62,7 +73,7 @@ test('retry requires a fresh remote main check, the same checkout and the same s
 
 test('alerts distinguish collection, deployment, readback and persistence failures', () => {
   for(const [job,id,title] of [[collect,'crawl','采样失败'],[collect,'save','基线保存失败'],
-    [collect,'artifact','产物上传失败'],[deploy,'republish','Pages 补发失败'],
+    [collect,'pack','产物压缩失败'],[collect,'artifact','产物上传失败'],[deploy,'republish','Pages 补发失败'],
     [deploy,'readback','公开回读失败'],[deploy,'record','回读结果保存失败']]) {
     const alert=job.split(/^      - /m).find(block=>block.includes('if: failure()'));
     const script=shell(alert).replace(/\$\{\{ steps\.(\w+)\.outcome \}\}/g,(_,key)=>key===id?'failure':'skipped');

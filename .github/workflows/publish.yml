@@ -104,12 +104,16 @@ jobs:
           }
           JS
           node scripts/enrich-card-copy.mjs --radar
+      - name: 压缩目录和卡片并逐条核对
+        id: pack
+        if: steps.crawl.outputs.publish == 'true'
+        run: node scripts/pack-site.mjs "$RUNNER_TEMP/shiji-pages"
       - name: 仅上传公开产物
         id: artifact
         if: steps.crawl.outputs.publish == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: ${{ runner.temp }}/shiji-pages
       - name: 标明采样或准备产物失败的环节
         if: failure()
         run: |
@@ -119,6 +123,8 @@ jobs:
             echo "::error title=基线保存失败::未能将采样结果保存到 main，本次未发布。"
           elif [ "${{ steps.summary.outcome }}" = failure ]; then
             echo "::error title=验收摘要失败::未能生成采样摘要，本次未发布。"
+          elif [ "${{ steps.pack.outcome }}" = failure ]; then
+            echo "::error title=产物压缩失败::目录和卡片未通过无损核对，本次未发布。"
           elif [ "${{ steps.artifact.outcome }}" = failure ]; then
             echo "::error title=产物上传失败::未能上传公开产物，部署尚未开始。"
           else

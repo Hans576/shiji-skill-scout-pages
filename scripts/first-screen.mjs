@@ -31,8 +31,9 @@ const cards = initial.map(([id,words])=>{
 </article>`;
 }).join('\n');
 const result = file.replace(/(<style id="first-screen-css">)[\s\S]*?(<\/style>)/,(_,a,b)=>a+'\n'+read('discovery-hero.css')+b)
+  .replace(/(<style id="home-css">)[\s\S]*?(<\/style>)/,(_,a,b)=>a+'\n'+read('home.css')+b)
   .replace(/(<div id="early-picks"[^>]*>)[\s\S]*?(<\/div>\s*<script>)/,(_,a,b)=>a+'\n'+cards+'\n'+b);
-if(!result.includes(cards) || !result.includes(read('discovery-hero.css'))) throw Error('First screen anchors missing');
+if(!result.includes(read('home.css')) || !result.includes(cards) || !result.includes(read('discovery-hero.css'))) throw Error('First screen anchors missing');
 if(process.argv.includes('--check')) {
   if(file!==result) throw Error('Refresh previews with node scripts/first-screen.mjs');
 } else writeFileSync(new URL('index.html',site),result);

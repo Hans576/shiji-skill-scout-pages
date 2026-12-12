@@ -236,7 +236,11 @@
     if (art.hidden) return;
     const artBox = art.getBoundingClientRect();
     const lastStatus = nav.querySelector('.discovery-feedback') || nav.querySelector('#radar-crawl-clock') || nav;
-    const bottom = lastStatus.getBoundingClientRect().bottom;
+    const bottom = Math.max(
+      lastStatus.getBoundingClientRect().bottom,
+      nav.querySelector('.discovery-nav-row')?.getBoundingClientRect().bottom || 0,
+      main.querySelector('#discovery-search-shell').getBoundingClientRect().bottom
+    );
     const nextHeight = Math.ceil(bottom - artBox.top + 44);
     if (nextHeight <= 44 || artBox.width <= 0) return;
     if (height !== nextHeight) art.style.setProperty('--discovery-sky-height',nextHeight+'px');

@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>拾技 · Skill Scout — AI 技能发现与个人工作台</title>
+  <link rel="preload" href="./catalog-data.js?v=20261212j" as="script" fetchpriority="high">
+  <link rel="preload" href="./skill-card-copy.js?v=20261212j" as="script" fetchpriority="high">
   <link rel="stylesheet" id="workshop-style" href="./workflows.css?v=20261212b" media="print" onload="this.media='all'">
   <style id="first-screen-css">
 #filter-region:not(.is-discovery) .discovery-hero-only { display: none; }
@@ -13,57 +15,59 @@
 .is-discovery .discovery-search-shell {
   display: flex;
   align-items: center;
-  min-height: 190px;
-  padding: 28px 0;
-  margin-bottom: 14px;
+  min-height: 0;
+  padding: 40px 0 27px;
 }
 
-.is-discovery .discovery-search-content { width: min(585px, 61%); min-width: 0; }
+.is-discovery .discovery-search-content { width: min(660px, 71%); min-width: 0; }
 .discovery-hero-title {
-  margin: 0 0 16px;
+  margin: 0 0 19px;
   color: var(--text);
-  font: 700 clamp(32px, 3.45vw, 49px)/1.16 'Songti SC', 'Noto Serif CJK SC', 'SimSun', serif;
+  font: 700 clamp(33px, 3.2vw, 46px)/1.2 'Songti SC', 'Noto Serif CJK SC', 'SimSun', serif;
   letter-spacing: .025em;
 }
 
 [data-theme="dark"] .discovery-hero-title { color: #fbf5e9; text-shadow: 0 1px 10px #141125b0; }
 
-#filter-region.is-discovery .discovery-search-shell .search-bar-wrap { margin: 0; flex-wrap: nowrap; gap: 8px; }
+#filter-region.is-discovery .discovery-search-shell .search-bar-wrap {
+  margin: 0; flex-wrap: nowrap; gap: 6px; padding:5px; background:#fff; border:1px solid #d7d8ef;
+  border-radius:14px; box-shadow:0 6px 24px #4332680a,0 1px 4px #24203a08;
+}
+#filter-region.is-discovery .discovery-search-shell .search-bar-wrap:focus-within {
+  border-color:#9186ff; box-shadow:0 0 0 3px #7561fb23;
+}
 #filter-region.is-discovery .discovery-search-shell #search-input {
-  min-height: 47px;
-  border-color: #f0e7e2;
-  background: #fbf7ef;
-  color: #211b34;
-  box-shadow: none;
-  font-size: 15px;
+  height:40px; min-height:0; padding:0 74px 0 40px;
+  border:0; outline:0; background:transparent; color:#201f2e; box-shadow:none; font-size:15px;
 }
-
-#filter-region.is-discovery .discovery-search-shell #search-input::placeholder { color: #695e77; opacity: 1; }
-#filter-region.is-discovery .discovery-search-shell #search-input:focus { outline: 2px solid #9586ff; outline-offset: 2px; }
-.is-discovery .discovery-search-shell .search-input-box svg { color: #594e6c; }
-.is-discovery .discovery-search-shell .search-clear { color: #594e6c; background: #eee6f0; }
+#filter-region.is-discovery .discovery-search-shell #search-input::placeholder { color:#717589; opacity:1; }
+.is-discovery .search-input-box svg { color:#73798f; left:12px; width:17px; height:17px; }
+.search-input-box kbd {
+  position:absolute; top:50%; transform:translateY(-50%); right:6px; color:#686c81;
+  font:500 11px/20px var(--mono); padding:0 5px; border:1px solid #dee0eb; border-radius:5px; pointer-events:none;
+}
+.search-input-box:focus-within kbd,.search-input-box:has(.search-clear.show) kbd { display:none; }
+.is-discovery .discovery-search-shell .search-clear { color:#594e6c; background:#f1eff9; right:4px; }
 .discovery-hero-submit {
-  min-width: 78px;
-  min-height: 47px;
-  border: 1px solid #6f62ff;
-  border-radius: 9px;
-  background: #4535ef;
-  color: #fff;
-  font-size: 15px;
-  font-weight: 700;
-  cursor: pointer;
+  min-width:78px; min-height:40px; border:0; border-radius:9px;
+  background:#5142e8; color:white; font-size:14px; font-weight:650; cursor:pointer;
+  box-shadow:0 3px 9px #4536da30;
 }
-.discovery-hero-submit:hover { background: #5142f1; }
-.discovery-hero-submit:focus-visible { outline: 2px solid #b0a3ff; outline-offset: 2px; }
-
+.discovery-hero-submit:hover { background:#4030ce; }
+.discovery-hero-submit:focus-visible { outline:2px solid #988aff; outline-offset:2px; }
+@media (max-width: 980px) {
+  .is-discovery .discovery-search-content { width: min(600px,100%); }
+}
 @media (max-width: 700px) {
-  .is-discovery .discovery-search-shell { min-height: 133px; padding: 18px 0; }
-  .is-discovery .discovery-search-content { width: 100%; }
-  .discovery-hero-title { margin-bottom: 11px; font-size: 29px; }
-  .discovery-hero-submit { min-width: 55px; font-size: 14px; }
-  #filter-region.is-discovery .discovery-search-shell #search-input { padding-inline: 35px 44px; font-size: 13px; }
+  .is-discovery .discovery-search-shell { padding:25px 0 20px; }
+  .discovery-hero-title { margin-bottom:15px; font-size:32px; }
+  .discovery-hero-submit { min-width:60px; }
+  .search-input-box kbd { display:none; }
+  #filter-region.is-discovery .discovery-search-shell #search-input { font-size:16px; padding-inline:33px 42px; }
+  #filter-region.is-discovery .discovery-search-shell #search-input:placeholder-shown { padding-right:0; }
+  #filter-region.is-discovery .discovery-search-shell #search-input::placeholder { font-size:13px; }
+  .is-discovery .search-input-box svg { left:8px; }
 }
-
 @media (prefers-reduced-motion: reduce) {
   .sidebar .brand-logo { transition: none; }
   .sidebar .brand:hover .brand-logo { transform: none; }
@@ -74,6 +78,8 @@
     document.documentElement.dataset.scoutStart = location.hash === '#workshop' ? 'workshop' : 'discovery';
     if (location.hash === '#workshop') document.getElementById('workshop-style').media = 'all';
     try {
+      if (localStorage.getItem('skill-scout.rail') === 'compact') document.documentElement.dataset.rail = 'compact';
+      document.documentElement.dataset.groups = localStorage.getItem('skill-scout.groups') === 'closed' ? 'closed' : 'open';
       document.documentElement.dataset.theme = localStorage.getItem('skill-scout.theme') === 'dark' ? 'dark' : 'light';
     } catch {}
     window.addEventListener('error', event => {
@@ -208,42 +214,6 @@
     .star-pop { animation: starPop 0.36s var(--ease-spring); }
     .spin { animation: spin 0.9s linear infinite; }
 
-    /* Shell Layout */
-    .shell { display: grid; grid-template-columns: 254px minmax(0, 1fr); min-height: 100vh; }
-
-    /* Frosted Glass Sidebar */
-    .sidebar {
-      background: var(--glass);
-      backdrop-filter: blur(22px) saturate(160%);
-      -webkit-backdrop-filter: blur(22px) saturate(160%);
-      border-right: 1px solid var(--border);
-      padding: 18px 13px 14px;
-      display: flex; flex-direction: column; gap: 18px;
-      position: sticky; top: 0; height: 100vh; overflow-y: auto;
-      z-index: 40;
-    }
-
-    /* Bespoke Brand Logo */
-    .brand-bar { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px; }
-    .brand-actions { display: flex; align-items: center; gap: 8px; }
-    .brand-actions .sidebar-toggle { display: none; }
-    .brand { display: flex; align-items: center; gap: 10px; cursor: pointer; }
-    .brand-logo {
-      width: 36px; height: 36px; border-radius: 11px; flex-shrink: 0;
-      display: grid; place-items: center;
-      transition: transform 0.25s var(--ease-spring);
-    }
-    .brand:hover .brand-logo { transform: scale(1.06) rotate(-3deg); }
-    .brand-text { display: flex; flex-direction: column; }
-    .brand-name-row { display: flex; align-items: center; gap: 6px; }
-    .brand-text h1 { margin: 0; font-size: 15.5px; font-weight: 800; letter-spacing: -0.03em; }
-    .brand-tag {
-      font-family: var(--mono); font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em;
-      padding: 1px 5px; border-radius: 5px;
-      background: var(--primary-soft); color: var(--primary); border: 1px solid var(--primary-border);
-    }
-    .brand-text span.sub { font-size: 11px; color: var(--text-muted); margin-top: 1px; letter-spacing: 0.01em; }
-
     .icon-btn {
       width: 31px; height: 31px; border-radius: 9px; border: 1px solid var(--border);
       background: var(--surface); color: var(--text-secondary); cursor: pointer;
@@ -251,55 +221,12 @@
     }
     .icon-btn:hover { background: var(--surface-hover); color: var(--text); border-color: var(--border-strong); transform: translateY(-1px); }
     .icon-btn:active { transform: scale(0.94); }
-
-    .nav-section { display: flex; flex-direction: column; gap: 3px; }
-    .nav-group-head {
-      display: flex; align-items: center; justify-content: space-between;
-      font-size: 10.5px; font-weight: 700; color: var(--text-muted);
-      letter-spacing: 0.06em; text-transform: uppercase; padding: 0 9px 5px;
-    }
-    .nav-list { display: flex; flex-direction: column; gap: 2px; }
-    .nav-item {
-      width: 100%; border: 0; background: transparent; color: var(--text-secondary);
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 8px 10px; border-radius: 9px; cursor: pointer; font-size: 13px; font-weight: 550;
-      text-align: left; position: relative; transition: all 0.15s var(--ease-spring);
-    }
-    .nav-item:hover { background: var(--surface-subtle); color: var(--text); transform: translateX(2px); }
-    .nav-item.active {
-      background: var(--primary-soft); color: var(--primary); font-weight: 650;
-      box-shadow: inset 0 0 0 1px var(--primary-border);
-    }
-    .nav-item-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
-    .nav-item-left span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .nav-count {
-      font-family: var(--mono); font-size: 10.5px; font-weight: 600; padding: 1px 7px;
-      border-radius: 99px; background: var(--surface-subtle); color: var(--text-muted);
-      flex-shrink: 0; font-variant-numeric: tabular-nums;
-    }
-    .nav-item.active .nav-count { background: var(--primary); color: #fff; }
-    .nav-sub-col { padding-left: 14px; font-size: 12.5px; }
     .col-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
     .mini-link-btn {
       border: 0; background: transparent; color: var(--primary);
       font-size: 11px; font-weight: 650; cursor: pointer; padding: 2px 6px; border-radius: 6px;
     }
     .mini-link-btn:hover { background: var(--primary-soft); }
-
-    .sidebar-footer {
-      margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border);
-      display: flex; flex-direction: column; gap: 8px;
-    }
-    .utility-row {
-      display: flex; align-items: center; justify-content: space-between; gap: 4px;
-    }
-    .util-btn {
-      flex: 1; border: 1px solid var(--border); background: var(--surface); color: var(--text-secondary);
-      font-size: 11.5px; font-weight: 550; padding: 6px 6px; border-radius: 8px;
-      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-      transition: all 0.14s;
-    }
-    .util-btn:hover { background: var(--surface-hover); color: var(--text); border-color: var(--border-strong); }
 
     /* Buttons */
     .btn {
@@ -842,12 +769,6 @@
     .toast.show { opacity: 1; transform: translateY(0) scale(1); }
 
     @media (max-width: 980px) {
-      .shell { grid-template-columns: 1fr; }
-      .sidebar { position: static; height: auto; gap: 8px; padding: 10px 13px; border-right: 0; border-bottom: 1px solid var(--border); }
-      .sidebar .sidebar-toggle { display: inline-flex; }
-      .sidebar:not(.sidebar-expanded) .sidebar-tools { display: none; }
-      .sidebar-discover .nav-group-head { display: none; }
-      #nav-discover { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
       .main { padding: 18px 16px 64px; }
       .kpi-strip { grid-template-columns: repeat(2, 1fr); }
       .analytics-grid { grid-template-columns: 1fr; }
@@ -888,7 +809,6 @@
     .skill-tags {position:relative;z-index:1}
     .list-badges {flex-wrap:wrap;max-width:235px}
     @media (max-width:600px) {
-      #nav-discover {grid-template-columns:repeat(2,minmax(0,1fr))}
       .brand-text .sub {display:none}
       .discovery-filters {padding:12px}
       .discovery-row {grid-template-columns:30px minmax(0,1fr);gap:6px}
@@ -995,7 +915,7 @@
     .rank-related ul {display:grid;gap:4px;margin:6px 0 0;padding:0;list-style:none;}
     .rank-related button {max-width:100%;text-align:left;white-space:normal;}
     .github-settings {margin:0 0 14px;color:var(--text-secondary);font-size:12px;}
-    .github-settings summary {width:fit-content;cursor:pointer;}
+    .github-settings strong {font-size:16px;color:var(--text)}
     .github-settings form {display:grid;gap:8px;max-width:560px;padding:11px 0 2px;}
     .github-settings p {margin:0;}
     .github-settings-field,.github-search-actions,.github-result-badges {display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;}
@@ -1008,8 +928,6 @@
     .github-search-results h3 {margin:0 0 9px;font-size:17px;}
     .github-result-badges {margin:10px 0;color:var(--text-secondary);font-size:12px;}
     .github-result-card .card-desc {overflow-wrap:anywhere;}
-    @media (max-width:350px) { #nav-discover .nav-count {display:none;} }
-    #nav-discover {grid-template-columns:repeat(2,minmax(0,1fr))}
     @media (max-width:600px) {
       .discovery-nav-row .seg-btn {padding-inline:7px}
     }
@@ -1077,60 +995,274 @@
       #goal-plan li span { display:block; margin:0; }
     }
   </style>
+  <style id="home-css">
+/* Home and shared navigation. Inlined by scripts/first-screen.mjs. */
+:root {
+  --rail-width:230px; --rail-bg:#fdfdfe; --rail-text:#515565; --rail-line:#e4e5ec;
+  --hint:#696d80; --ink:#1b1d29; --chip:#1c1e29; --on-chip:#fff;
+}
+:root[data-theme="light"] {
+  --bg:#f7f8fa; --text:var(--ink); --text-secondary:var(--rail-text); --text-muted:var(--hint);
+  --primary:#5042d7; --primary-soft:#eeedff; --border:#e4e5ec;
+  --surface-subtle:#f1f2f5; --emerald:#157760; --emerald-soft:#edf8f5;
+}
+:root[data-theme="dark"] {
+  --rail-bg:#12151e; --rail-text:#c7c8db; --rail-line:#282c38; --hint:#a9aec2;
+  --ink:#f5f4fa; --chip:#e4e6f2; --on-chip:#161722;
+}
+.shell {display:grid;grid-template-columns:var(--rail-width) minmax(0,1fr);min-height:100vh}
+.main {min-width:0}
+.mobile-bar,#btn-sidebar-close,[data-workshop] .mobile-bar,[data-workshop] #rail-shade {display:none}
+.sidebar {
+  position:sticky;top:0;height:100vh;height:100dvh;z-index:40;min-width:0;
+  display:flex;flex-direction:column;background:var(--rail-bg);border-right:1px solid var(--rail-line);
+}
+.sidebar button:not(.btn),.rail-icon {
+  display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+  border:0;background:none;gap:7px;border-radius:8px;color:var(--rail-text);font:inherit;padding:0;
+}
+.sidebar [hidden],.sidebar button[hidden],.sidebar #btn-sidebar-close,.sidebar #more-tools[hidden] {display:none}
+.sidebar svg.ic,.rail-icon svg.ic,.mobile-bar svg.ic {width:17px;height:17px;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.sidebar :is(button:not(.btn),.nav-item):hover,.rail-icon:hover {background:var(--surface-subtle);color:var(--text);text-decoration:none}
+.sidebar :focus-visible,.mobile-bar :focus-visible,.rail-icon:focus-visible {outline:2px solid var(--primary);outline-offset:1px}
+.brand-bar,.brand,.groups-bar,.rail-utilities,.github-settings > div {display:flex;align-items:center;justify-content:space-between}
+.brand-bar {flex:none;height:82px;padding:0 19px 0 20px}
+.brand,.brand:hover {color:var(--ink);font-size:18px;font-weight:760;gap:10px;text-decoration:none}
+.brand-logo {width:34px;height:34px;object-fit:contain;transition:transform .2s}
+.brand:hover .brand-logo {transform:rotate(-4deg) scale(1.04)}
+.brand small {font:700 10px/1 var(--mono);letter-spacing:.09em;color:var(--hint);margin-left:-3px}
+.rail-icon {width:32px;height:32px;flex:none}
+.rail-scroll {min-height:0;flex:1;overflow:auto;scrollbar-width:thin;padding:0 14px 12px;overscroll-behavior:contain}
+.sidebar nav {display:flex;flex-direction:column;gap:3px}
+.sidebar :is(a,button).nav-item {
+  display:flex;align-items:center;justify-content:flex-start;min-height:42px;flex:none;
+  font-size:14px;font-weight:570;color:var(--rail-text);gap:12px;padding:0 13px;border-radius:10px;
+}
+.sidebar .nav-item span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar :is(a,button).nav-item.active {background:var(--primary-soft);color:var(--primary);font-weight:660}
+#sidebar-library {margin:21px 6px 0;border-top:1px solid var(--rail-line);padding-top:12px}
+.sidebar .groups-bar button {font-size:12px;font-weight:580;color:var(--hint)}
+.sidebar #btn-group-toggle {padding-inline:6px;min-height:32px;gap:6px}
+#btn-group-toggle svg {width:13px;height:13px;transition:transform .18s}
+#btn-group-toggle[aria-expanded="false"] svg {transform:rotate(-90deg)}
+#nav-library {margin:6px -6px 0}
+#nav-library .nav-sub-col {gap:11px;font-size:13px;min-height:36px;font-weight:520}
+#nav-library svg {width:16px;height:16px}
+.sidebar-footer {flex:none;position:relative;padding:14px 16px max(10px,env(safe-area-inset-bottom))}
+#btn-ingest {width:100%;height:39px;font-size:13px;border-color:var(--rail-line);background:var(--surface-solid);box-shadow:var(--shadow-xs)}
+#btn-ingest:hover {color:var(--primary);border-color:var(--primary-border)}
+.rail-utilities {border-top:1px solid var(--rail-line);margin-top:14px;padding-top:9px}
+.rail-utilities button[id] {font-size:12px;font-weight:520;min-height:34px;padding:0 8px}
+.rail-utilities svg.ic {width:15px;height:15px}
+[data-theme="light"] .to-light,[data-theme="dark"] .to-dark {display:none}
+#more-tools {
+  position:absolute;right:14px;bottom:calc(100% - 6px);width:198px;max-height:calc(100dvh - 135px);
+  overflow:auto;display:grid;padding:6px;border:1px solid var(--border);border-radius:13px;
+  background:var(--surface-solid);box-shadow:var(--shadow-lg);
+}
+.sidebar #more-tools button {justify-content:start;padding:9px 12px;font-size:13px;gap:12px}
+dialog.github-settings {margin:auto;color:var(--text-secondary);background:var(--surface-solid);border:1px solid var(--border);box-shadow:var(--shadow-lg);border-radius:18px;padding:20px;width:min(460px,92vw);font-size:13px;line-height:1.65}
+.github-settings::backdrop {background:#12152866;backdrop-filter:blur(4px)}
+.github-settings input {max-width:100%}
+@media(max-width:1200px) { :root {--rail-width:205px} .brand-bar {padding:0 14px} }
+@media(min-width:821px) {
+  [data-rail="compact"] {--rail-width:73px}
+  [data-rail="compact"] .sidebar :is(.nav-item span,.brand span,.brand small,.sidebar-footer span,#btn-group-toggle) {display:none}
+  [data-rail="compact"] :is(.brand-bar,.rail-utilities) {flex-direction:column;gap:6px}
+  [data-rail="compact"] .brand-bar {height:auto;padding:20px 0 8px}
+  [data-rail="compact"] .rail-scroll {padding-inline:11px}
+  [data-rail="compact"] .sidebar :is(.nav-item,.groups-bar,#btn-ingest) {justify-content:center;padding:0}
+  [data-rail="compact"] #btn-sidebar-toggle svg {transform:scaleX(-1)}
+  [data-rail="compact"] .sidebar-footer {padding-inline:14px}
+  [data-rail="compact"] #more-tools {left:62px;bottom:12px}
+}
+@media(max-width:820px) {
+  .shell {display:block}
+  .mobile-bar {display:flex;align-items:center;justify-content:space-between;padding:0 11px;height:54px;background:var(--rail-bg);border-bottom:1px solid var(--rail-line)}
+  .mobile-bar .brand {font-size:16px;gap:8px}
+  .mobile-bar .brand-logo {width:26px;height:26px}
+  .mobile-bar svg.ic,.sidebar #btn-sidebar-close svg.ic {width:21px;height:21px}
+  .rail-icon {width:38px;height:38px}
+  #btn-sidebar-toggle {display:none}
+  .sidebar #btn-sidebar-close {display:flex}
+  .sidebar {position:fixed;left:0;width:min(298px,86vw);visibility:hidden;transform:translateX(-100%);z-index:89;transition:transform .22s ease,visibility .22s}
+  body[data-nav-open] .sidebar {visibility:visible;transform:translateX(0);transition:transform .22s ease}
+  body[data-nav-open] {overflow:hidden}
+  #rail-shade {position:fixed;inset:0;background:#07091666;z-index:88}
+  .brand-bar {height:68px;padding:0 18px 0 24px}
+  .sidebar :is(a,button).nav-item,#nav-library .nav-sub-col,.rail-utilities button[id],#btn-ingest {min-height:44px}
+  .sidebar #more-tools {width:calc(100% - 28px)}
+  [data-scout-loading] .mobile-bar button {visibility:hidden}
+  [data-scout-loading] .mobile-bar .brand {margin-inline:auto}
+}
+@media(prefers-reduced-motion:reduce) {
+  .sidebar,body[data-nav-open] .sidebar,.brand-logo,#btn-group-toggle svg {transition:none}
+  .brand:hover .brand-logo {transform:none}
+}
+
+/* One search block, one line for rankings and one for categories. */
+body[data-discovery] .main {padding:0 clamp(20px,3vw,48px) 80px}
+body[data-discovery] .page-header {display:none}
+body[data-discovery] #discovery-nav {margin:0}
+body[data-discovery] .discovery-nav-row {border-bottom:1px solid var(--rail-line);flex-wrap:nowrap;gap:14px}
+.discovery-nav-row .seg-group {gap:clamp(14px,1.8vw,27px);background:transparent;border:0;border-radius:0;padding:0;scrollbar-width:none}
+.discovery-nav-row .seg-btn {
+  position:relative;padding:0 2px;min-height:45px;color:var(--text-secondary);font-size:14px;font-weight:570;
+  border:0;border-radius:0;background:transparent;
+}
+.discovery-nav-row .seg-btn:is(.active,:hover) {color:var(--primary);background:transparent;box-shadow:none}
+.discovery-nav-row .seg-btn.active::after {content:"";position:absolute;inset:auto 0 0;height:2px;background:currentColor}
+.discovery-nav-row .seg-btn:focus-visible,#filter-region .discovery-quick-choices .cat-pill:focus-visible {outline-offset:-2px}
+.discovery-nav-row .discovery-nav-actions {flex-wrap:nowrap;gap:10px}
+#discovery-nav #radar-crawl-clock {order:-1;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:1px 6px;margin:0;line-height:1.4;font-size:12px;color:var(--hint);white-space:nowrap}
+#radar-crawl-clock .radar-checked {cursor:help;color:var(--emerald)}
+#radar-crawl-clock .radar-checked::before {content:"· ";color:var(--hint)}
+#radar-crawl-clock:has(.radar-stale) {flex-direction:column}
+#radar-crawl-clock:has(.radar-stale) .radar-checked {display:none}
+#btn-trigger-radar {padding:0 11px;font-size:12px;font-weight:580;white-space:nowrap;min-height:32px;border-radius:8px;background:var(--surface-solid)}
+#btn-trigger-radar svg {width:14px}
+#filter-region.is-discovery .discovery-filters {margin:17px 0 18px;gap:9px}
+#filter-region.is-discovery .discovery-quick-row {grid-template-columns:minmax(0,1fr) auto auto;align-items:center}
+#filter-region.is-discovery .discovery-quick-choices {gap:5px;padding:0;scrollbar-width:none}
+#filter-region.is-discovery .discovery-quick-choices .cat-pill {padding:0 11px;border:0;min-height:31px;border-radius:8px;font-weight:530;font-size:13px;transform:none;background:none}
+#filter-region.is-discovery .discovery-quick-choices .cat-pill:hover {background:var(--surface-strong)}
+#filter-region.is-discovery .discovery-quick-choices .cat-pill[aria-pressed="true"] {background:var(--chip);color:var(--on-chip)}
+#filter-region.is-discovery .discovery-filter-toggle {border:0;padding:0 8px;min-height:34px;color:var(--text-secondary);background:transparent}
+#filter-region.is-discovery .discovery-filter-toggle:is(:hover,[aria-expanded="true"]) {color:var(--primary);background:var(--primary-soft)}
+#filter-region.is-discovery .discovery-filter-toggle .ic {height:18px;width:18px}
+.discovery-quick-row .seg-group {gap:2px;border:0;border-radius:9px;padding:3px;background:var(--surface-strong)}
+.discovery-quick-row .seg-btn {height:29px;width:29px;padding:0;display:grid;place-items:center;border-radius:6px}
+.discovery-quick-row .seg-btn span {display:none}
+.discovery-quick-row .seg-btn svg {width:15px;height:15px}
+body[data-discovery] #content-host .grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
+body[data-discovery] .card:is(.discovery-card,.early-card) {padding:17px 17px 13px;gap:12px;border-radius:15px;box-shadow:0 4px 15px #24234405}
+body[data-discovery] .card.discovery-card:hover {box-shadow:var(--shadow-sm)}
+body[data-discovery] .card .card-head {min-height:48px}
+body[data-discovery] .card .card-title {font-weight:670;line-height:1.45;font-size:16px}
+body[data-discovery] .card .skill-original {color:var(--hint);margin-top:6px}
+body[data-discovery] .card .skill-io {gap:5px;font-size:13px}
+body[data-discovery] .card .skill-io>div {padding:7px 10px;border-radius:7px;grid-template-columns:28px 1fr;align-items:baseline}
+body[data-discovery] .card .skill-io dt {font-size:12px}
+body[data-discovery] .card .skill-prompt {font-size:12.5px;line-height:1.68;min-height:60px;padding:9px 10px;border:0;border-radius:8px;margin:0}
+[data-theme="light"] body[data-discovery] .card .skill-prompt {background:#f4f3ff}
+.discovery-card .gh-star-pill {padding:0;border:0;color:var(--text-secondary);font:600 12px var(--sans);background:transparent}
+.discovery-card .gh-star-pill svg {width:14px;height:14px;color:#f5a412;fill:currentColor}
+.discovery-card .star-btn {border:0;background:transparent;margin-right:-5px}
+.discovery-card .star-btn:hover {background:var(--primary-soft)}
+.discovery-card .discovery-card-top-actions {gap:6px;margin-top:-3px}
+.discovery-card .discovery-card-copy {border-color:transparent}
+.discovery-card .card-actions-left {flex:1;justify-content:space-between;gap:0}
+.discovery-card .card-actions .btn {padding-inline:6px;white-space:nowrap;font-size:12px}
+.discovery-card .card-actions {gap:3px}
+body[data-discovery] .card .card-actions>a {padding-inline:4px}
+.discovery-card .card-actions-left .discovery-card-copy {padding-inline:9px}
+.discovery-card .card-actions .btn svg {width:13px;height:13px}
+@media(max-width:1200px) {
+  body[data-discovery] .card:is(.discovery-card,.early-card) {padding:14px 12px}
+  .discovery-card .card-actions .btn {font-size:11.5px;padding-inline:4px}
+  .discovery-card .card-actions .discovery-card-copy svg {display:none}
+}
+@media(max-width:1080px) {
+  body[data-discovery] #content-host .grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .discovery-nav-row .seg-group {gap:14px}
+  .discovery-nav-row .seg-btn {font-size:13px}
+}
+@media(max-width:960px) and (min-width:821px),(max-width:700px) {
+  body[data-discovery] .discovery-nav-row {flex-wrap:wrap;gap:7px;border:0}
+  .discovery-nav-row .seg-group {width:100%;border-bottom:1px solid var(--border)}
+  .discovery-nav-row .discovery-nav-actions {width:100%;justify-content:space-between}
+  #discovery-nav #radar-crawl-clock {align-items:flex-start;justify-content:flex-start}
+  #filter-region.is-discovery .discovery-filters {margin:9px 0 13px}
+}
+@media(max-width:700px) {
+  body[data-discovery] .main {padding-inline:15px}
+  .discovery-nav-row .seg-group {justify-content:space-between;gap:14px}
+  #filter-region.is-discovery .discovery-quick-choices {mask-image:linear-gradient(90deg,black calc(100% - 17px),transparent);padding-right:18px}
+  #filter-region.is-discovery .discovery-quick-choices::-webkit-scrollbar {display:none}
+  .discovery-nav-row .seg-btn {padding-inline:0;min-height:41px}
+  #filter-region.is-discovery .discovery-quick-row {gap:4px}
+  #filter-region.is-discovery .discovery-quick-choices .cat-pill {min-height:35px}
+  #filter-region.is-discovery .discovery-filter-toggle {padding-inline:5px}
+  .discovery-quick-row .seg-btn {width:32px;height:32px}
+  .discovery-card .card-actions .btn {font-size:12px}
+  .discovery-nav-row .seg-btn {font-size:clamp(12px,3.3vw,13px)}
+}
+@media(max-width:650px) {
+  body[data-discovery] #content-host .grid {grid-template-columns:1fr;gap:12px}
+  body[data-discovery] .card:is(.discovery-card,.early-card) {padding:16px 16px 10px}
+  .discovery-card .card-actions .btn {padding-inline:6px}
+}
+@media(max-width:370px) {
+  .discovery-nav-row .seg-group {gap:8px}
+  .discovery-card .card-actions .btn {padding-inline:4px;font-size:11px}
+  #discovery-nav #radar-crawl-clock {font-size:11px}
+}
+/* Reserve the ranking and filter rows until the catalog is interactive. */
+[data-scout-start="discovery"] #scout-loading {
+  display:flex;align-items:center;height:116px;gap:10px;font-size:13px;color:var(--hint);
+}
+[data-scout-start="discovery"] #scout-loading::before {
+  content:"";width:7px;height:7px;flex:none;border-radius:50%;background:var(--primary);
+  box-shadow:0 0 0 4px var(--primary-soft);
+}
+[data-scout-start="discovery"] #early-picks .card-heading {min-height:48px}
+[data-scout-start="discovery"] #early-picks .skill-prompt {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+[data-scout-start="discovery"] #early-picks .card-actions {padding-top:0;border:0}
+[data-scout-start="workshop"] #discovery-backdrop {display:none}
+@media(max-width:960px) and (min-width:821px),(max-width:700px) {
+  [data-scout-start="discovery"] #scout-loading {height:142px}
+}
+</style>
 </head>
-<body>
+<body data-discovery>
 <div class="shell">
-  <aside class="sidebar">
+  <div class="mobile-bar">
+    <button id="btn-mobile-menu" class="rail-icon" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <a class="brand" href="#explore" data-view="explore"><img class="brand-logo" src="./scout-mark-coral.png" width="34" height="34" alt="">拾技</a>
+    <button id="btn-mobile-add" class="rail-icon" aria-label="收录 Skill"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  </div>
+  <div id="rail-shade" hidden></div>
+  <aside id="sidebar" class="sidebar" aria-label="拾技导航">
     <div class="brand-bar">
-      <div class="brand" data-view="explore">
-        <img class="brand-logo" src="./scout-mark-coral.png" width="36" height="36" alt="">
-        <div class="brand-text">
-          <div class="brand-name-row">
-            <h1>拾技</h1>
-            <span class="brand-tag">SCOUT</span>
-          </div>
-          <span class="sub">热门采集 · 按用途分 · 个人库</span>
+      <a class="brand" href="#explore" data-view="explore" aria-label="拾技首页"><img class="brand-logo" src="./scout-mark-coral.png" width="34" height="34" alt=""><span>拾技</span><small>SCOUT</small></a>
+      <button class="rail-icon" id="btn-sidebar-toggle" aria-label="收起侧栏" title="收起侧栏" aria-expanded="true" aria-controls="nav-discover sidebar-library"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
+      <button class="rail-icon" id="btn-sidebar-close" aria-label="关闭导航"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+    </div>
+    <div class="rail-scroll">
+      <nav id="nav-discover" aria-label="主要功能">
+        <a class="nav-item active" href="#explore" data-view="explore" title="发现 Skill" aria-label="发现 Skill"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z"/></svg><span>发现 Skill</span></a>
+        <a class="nav-item" href="#workshop" data-view="workshop" title="工作流工坊" aria-label="工作流工坊"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg><span>工作流工坊</span></a>
+        <a class="nav-item" href="#library" data-view="library" title="我的库" aria-label="我的库"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4Z"/></svg><span>我的库</span></a>
+      </nav>
+      <section id="sidebar-library" aria-label="项目分组">
+        <div class="groups-bar">
+          <button id="btn-group-toggle" aria-expanded="true" aria-controls="nav-library">项目分组<svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <button class="rail-icon" id="btn-new-col" title="新建分组" aria-label="新建分组"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         </div>
-      </div>
-      <div class="brand-actions">
-        <button class="btn btn-secondary btn-xs sidebar-toggle" id="btn-sidebar-toggle" aria-controls="sidebar-library sidebar-footer" aria-expanded="false">我的 Skill 库</button>
-        <button class="icon-btn" id="btn-theme" title="切换浅色 / 深色模式" aria-label="切换主题">
-          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <nav id="nav-library" aria-label="打开分组"></nav>
+      </section>
+    </div>
+    <div class="sidebar-footer" id="sidebar-footer">
+      <button id="btn-ingest" class="btn btn-secondary" title="收录 Skill" aria-label="收录 Skill"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>收录 Skill</span></button>
+      <div class="rail-utilities">
+        <button id="btn-theme" title="切换主题" aria-label="切换主题">
+          <svg class="ic to-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z"/></svg><span class="to-dark">深色模式</span>
+          <svg class="ic to-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg><span class="to-light">浅色模式</span>
         </button>
+        <button id="btn-more-tools" aria-expanded="false" aria-controls="more-tools" title="更多" aria-label="更多"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><g fill="currentColor" stroke="none"><circle cx="4" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="20" cy="12" r="1.6"/></g></svg><span>更多</span></button>
       </div>
-    </div>
-
-    <!-- Pillar 1: Discover & Radar -->
-    <div class="nav-section sidebar-discover">
-      <div class="nav-group-head">发现与编排</div>
-      <div class="nav-list" id="nav-discover"><a class="nav-item active" href="#explore">发现 Skill</a><a class="nav-item" href="#workshop">工作流工坊</a></div>
-    </div>
-
-    <!-- Pillar 2: Unified Personal Library + Collections (No more triple redundancy!) -->
-    <div class="nav-section sidebar-tools" id="sidebar-library">
-      <div class="nav-group-head">
-        <span>我的 Skill 库</span>
-        <button class="mini-link-btn" id="btn-new-col">＋ 新建分组</button>
-      </div>
-      <div class="nav-list" id="nav-library"><a class="nav-item" href="#library">全部收藏与上传</a></div>
-    </div>
-
-    <div class="sidebar-footer sidebar-tools" id="sidebar-footer">
-      <button class="btn btn-primary" id="btn-ingest">
-        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 5v14M5 12h14"/></svg>
-        快速收录 Skill
-      </button>
-      <div class="utility-row">
-        <button class="util-btn" data-view="analytics" title="整理重复 Skill">
-          <svg class="ic" style="width:13px;height:13px;" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7" rx="1"/><rect x="13" y="6" width="3" height="11" rx="1"/></svg>
-          重复整理
-        </button>
+      <div id="more-tools" hidden>
+        <button data-view="analytics"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M4 4v16h16M9 14v-4m5 4V5m5 9v-2"/></svg>重复整理</button>
+        <button id="btn-discovery-manual" aria-controls="discovery-manual"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>手动发现记录</button>
+        <button id="btn-backup"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>导出备份</button>
+        <button id="btn-restore"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 16v4h16v-4"/></svg>恢复备份</button>
+        <button id="btn-connection" aria-haspopup="dialog"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2m3 4a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg>GitHub 连接设置</button>
       </div>
     </div>
   </aside>
 
   <main class="main">
-    <div class="discovery-hero-art" id="discovery-backdrop" aria-hidden="true" hidden><canvas></canvas></div>
+    <div class="discovery-hero-art" id="discovery-backdrop" aria-hidden="true"><canvas></canvas></div>
     <header class="page-header">
       <div class="page-title-wrap">
         <h2 id="view-title">发现 Skill</h2>
@@ -1148,6 +1280,7 @@
             <div class="search-input-box">
               <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
               <input id="search-input" type="search" aria-label="搜索 Skill" aria-keyshortcuts="Meta+K Control+K" placeholder="试试：做一份可编辑的 PPT" autocomplete="off">
+              <kbd class="discovery-hero-only" aria-hidden="true">⌘ K</kbd>
               <button class="search-clear" id="search-clear">清空</button>
             </div>
             <select class="ctrl" id="sort-select" aria-label="排序方式">
@@ -1162,19 +1295,7 @@
       </div>
 
       <div id="discovery-nav" hidden></div>
-      <details id="github-settings" class="github-settings" hidden>
-        <summary>配置 GitHub Token（可选）<span id="github-token-indicator"></span></summary>
-        <form id="github-token-form" autocomplete="off">
-          <p>可使用细粒度 Token，仅给公开仓库的读取权限。凭据保存在本浏览器，只随请求发送至 api.github.com，搜索和核心 API 仍分别计量。</p>
-          <label for="github-token">GitHub Token</label>
-          <div class="github-settings-field">
-            <input class="ctrl" id="github-token" type="password" maxlength="256" autocomplete="new-password" spellcheck="false">
-            <button type="submit" class="btn btn-secondary btn-xs">保存 Token</button>
-            <button type="button" id="github-token-clear" class="btn btn-ghost btn-xs">清除</button>
-          </div>
-          <p id="github-token-feedback" role="status"></p>
-        </form>
-      </details>
+
       <section id="goal-plan" aria-label="按目标生成工作流" hidden></section>
       <div id="search-directions" hidden></div>
       <section id="search-matches" aria-label="工作流和其他搜索结果" hidden></section>
@@ -1305,6 +1426,19 @@
 
 <div class="drawer-backdrop" id="drawer-backdrop"></div>
 <aside class="drawer" id="inspector-drawer" role="dialog" aria-labelledby="inspector-title" aria-hidden="true"></aside>
+<dialog class="github-settings" id="github-settings" aria-labelledby="connection-title">
+  <div><strong id="connection-title">GitHub 连接设置<span id="github-token-indicator"></span></strong><button class="rail-icon" id="btn-settings-close" aria-label="关闭设置"><svg class="ic " viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button></div>
+<form id="github-token-form" autocomplete="off">
+          <p>可使用细粒度 Token，仅给公开仓库的读取权限。凭据保存在本浏览器，只随请求发送至 api.github.com，搜索和核心 API 仍分别计量。</p>
+          <label for="github-token">GitHub Token</label>
+          <div class="github-settings-field">
+            <input class="ctrl" id="github-token" type="password" maxlength="256" autocomplete="new-password" spellcheck="false">
+            <button type="submit" class="btn btn-secondary btn-xs">保存 Token</button>
+            <button type="button" id="github-token-clear" class="btn btn-ghost btn-xs">清除</button>
+          </div>
+          <p id="github-token-feedback" role="status"></p>
+        </form>
+</dialog>
 <input type="file" id="input-import" accept=".json,application/json" hidden>
 
 <div class="batch-bar" id="batch-bar">
@@ -1553,17 +1687,18 @@
   }
 }
 </script>
-  <script data-essential id="catalog-data" src="./catalog-data.js?v=20261212e" fetchpriority="high" defer></script>
+  <script src="./discovery-particles.js?v=20261212j" async></script>
+  <script data-essential id="catalog-data" src="./catalog-data.js?v=20261212j" fetchpriority="high" defer></script>
   <script data-essential src="./search.js?v=20261212e" fetchpriority="high" defer></script>
   <script data-essential src="./skill-labels.js?v=20261212e" fetchpriority="high" defer></script>
-  <script data-essential src="./skill-card-copy.js?v=20261212e" fetchpriority="high" defer></script>
+  <script data-essential src="./skill-card-copy.js?v=20261212j" fetchpriority="high" defer></script>
   <script data-essential src="./discovery.js?v=20261212e" fetchpriority="high" defer></script>
   <script src="./workflow-presets.js?v=20261212b" defer></script>
   <script data-essential src="./live-github.js?v=20261212g" fetchpriority="high" defer></script>
-  <script data-essential id="scout-app" src="./app.js?v=20261212h" fetchpriority="high" defer></script>
+  <script data-essential id="scout-app" src="./app.js?v=20261212j" fetchpriority="high" defer></script>
   <script src="./workflow-audit.js?v=20261212b" fetchpriority="low" defer></script>
   <script src="./workflows.js?v=20261212b" fetchpriority="low" defer></script>
   <script src="./ocr.js?v=20261212b" fetchpriority="low" defer></script>
-  <script src="./discovery-particles.js?v=20261212b" fetchpriority="low" defer></script>
+
 </body>
 </html>
