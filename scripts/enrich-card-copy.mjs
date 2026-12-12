@@ -1,4 +1,4 @@
-import {readFileSync, writeFileSync} from 'node:fs';
+import {appendFileSync, readFileSync, writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import vm from 'node:vm';
 import { readCatalog } from './read-catalog.mjs';
@@ -60,6 +60,22 @@ if (!command || command === '--report') {
     console.log(JSON.stringify(missing.map(({id,name,sourceUrl,titleZh,summaryClean,usageTip})=>
       ({id,name,sourceUrl,titleZh,summaryClean,usageTip})), null, 2));
   } else console.log(`${catalog.length-missing.length}/${catalog.length} catalog Skill cards have reviewed copy.`);
+} else if (command === '--radar') {
+  // Check the sampled file IDs before publication, even when the main catalog has a similar name.
+  // Never send external titles or file content to the Actions log as workflow commands.
+  const missing = radar.items.filter(skill => {
+    const copy = enrichedSkillCards[skill.id];
+    return !copy?.title || !isSpecificSkillPrompt(copy.prompt) || inferSkillProfile(skill,copy).estimated;
+  });
+  const total = radar.items.length;
+  const ids = missing.map(s=>s.id).filter(id=>/^gh-radar-[a-f0-9]+$/.test(id));
+  const status = '云端榜单已核对中文标题、输入、产出和示例 ' + (total-missing.length) + '/' + total;
+  console.log(status);
+  const detail = missing.length ? '待核对 ' + missing.length + ' 项 ' + ids.join(' ') : '';
+  if (detail) console.log(process.env.GITHUB_ACTIONS ? '::warning title=新卡片待补说明::' + detail : detail);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, '- ' + status + '\n' + (detail ? '- ' + detail + '\n' : ''));
+  }
 } else if (command === '--infer') {
   console.log(JSON.stringify(catalog.map(skill=>({id:skill.id,...inferSkillProfile(skill,enrichedSkillCards[skill.id])})),null,2));
 } else if (command === '--tag') {
@@ -82,7 +98,7 @@ if (!command || command === '--report') {
   }
   writeEntries([...merged]);
 } else {
-  throw new Error('Usage: node scripts/enrich-card-copy.mjs --report [--json] | --check | --infer | --tag | --import copy.json [--replace]');
+  throw new Error('Usage: node scripts/enrich-card-copy.mjs --report [--json] | --radar | --check | --infer | --tag | --import copy.json [--replace]');
 }
 
 

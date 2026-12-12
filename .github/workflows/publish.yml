@@ -89,6 +89,7 @@ jobs:
             console.log('- 待续查仓库 ' + d.coverage.pendingVerification + '，待重试 ' + d.coverage.retryPending);
           }
           JS
+          node scripts/enrich-card-copy.mjs --radar
       - name: 仅上传公开产物
         id: artifact
         if: steps.crawl.outputs.publish == 'true'

@@ -504,6 +504,19 @@ function predictSkillMeta(name, desc, url = '') {
   else eco = '个人收录';
 
   const rules = [
+    ['AI自动化与助手','Agent配置、连接与运行',/^cli-anything-ccswitch$|coding tool configurations/],
+    ['网站与代码开发','程序语言与代码重构',/^deslop-shared-libs$|shared-code extractions/],
+    ['产品、商业与增长','需求洞察与PRD文档',/^interview-me$/],
+    ['行业与专业应用','财务、市场与投资研究',/^evm$/],
+    ['UI与品牌视觉设计','组件库与设计系统',/^contact-widget$|floating chat widget/],
+    ['数据分析与科学研究','网页资料检索与引用',/^database-lookup$|public database apis/],
+    ['AI漫剧与短视频','口播剪辑与视频动效',/^2d-generalist$|explainer motion graphics/],
+    ['PPT与办公','云盘、文件与媒体整理',/^artifact-storage-policy$/],
+    ['行业与专业应用','生活服务与旅行信息',/^amap-cli-skill$|高德地图/],
+    ['游戏与3D创作','游戏美术与角色动画',/\bpixel[- ]art\b|像素画/],
+    ['网站与代码开发','移动端与桌面应用',/android-to-kmp|kotlin multiplatform/],
+    ['自媒体图文与写作','长文共创与去AI味润色',/^plain-language-editor$/],
+    ['UI与品牌视觉设计','无障碍与界面可用性',/^accessibility-normative-listening$|hearing accessibility/],
     ['游戏与3D创作','游戏玩法与关卡设计',/玩法|关卡|游戏策划|\b(?:game|level)[- ]design\b/],
     ['网站与代码开发','前端框架与网页动效',/\b(?:vite|vue|react|svelte|frontend|tailwind|gsap|nextjs)\b/],
     ['网站与代码开发','程序语言与代码重构',/\b(?:typescript|javascript|ts|refactor|rust|python)\b|代码重构/],
@@ -1071,12 +1084,13 @@ function normalizeRadarItem(raw, at, growthEnabled) {
   const known = radarMatch(raw, entry);
   const p = known ? {category:known.categoryV2, subcategory:known.subcategoryV2, suiteId:known.suiteId, suiteName:known.suiteName, ecosystem:known.ecosystem}
     : predictSkillMeta(raw.name, typeof raw.summaryClean === 'string' ? raw.summaryClean : '', raw.sourceUrl);
-  const category = /^(?:last30days|vite|setup-ts-deep-modules)$/i.test(raw.name) ? predictSkillMeta(raw.name,'').category :
+  const category = /^(?:vite|setup-ts-deep-modules)$/i.test(raw.name) ? predictSkillMeta(raw.name,'').category :
     RAW_DATA.categories.includes(raw.categoryV2) ? raw.categoryV2 : RAW_DATA.categories.includes(p.category) ? p.category : '其他用途';
   const subcategories = SUBCATEGORIES[category] || [];
   const subcategory = subcategories.includes(raw.subcategoryV2) ? raw.subcategoryV2 : subcategories.includes(p.subcategory) ? p.subcategory : '';
   const baseNote = PRIORITY_SKILL_NOTES[raw.id] || PRIORITY_SKILL_NOTES[known?.id];
   const skillNotes = sameSkillRevision(baseNote?.sourceUrl,raw.sourceUrl) ? baseNote : null;
+  const reviewed = getSkillCardCopy(known || raw);
   const knownSummary = known?.summaryClean;
   const rawSummary = typeof raw.summaryClean === 'string' ? raw.summaryClean.trim().slice(0,350) : '';
   const delta24h = growthEnabled ? checkedDelta(raw.delta24h,raw.stars) : null;
@@ -1087,9 +1101,9 @@ function normalizeRadarItem(raw, at, growthEnabled) {
     ...known,
     id: known?.id || raw.id,
     name: known?.name || raw.name.trim().slice(0, 150),
-    titleZh: (known?.titleZh !== '用途待核实' && known?.titleZh) ||
+    titleZh: reviewed?.title || (known?.titleZh !== '用途待核实' && known?.titleZh) ||
       (typeof raw.titleZh === 'string' ? raw.titleZh.trim().slice(0, 100) : ''),
-    usageTip: prompt,
+    usageTip: reviewed?.prompt ?? prompt,
     summaryClean: skillNotes?.purpose || (knownSummary && !known?.skillNotes && !knownSummary.includes('待核实') ? knownSummary : '') ||
       rawSummary || '已定位 SKILL.md，详细用途待核实。',
     categoryV2: category,
