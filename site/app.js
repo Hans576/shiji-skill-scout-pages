@@ -526,6 +526,9 @@ function predictSkillMeta(name, desc, url = '') {
   else eco = '个人收录';
 
   const rules = [
+    ['网站与代码开发','命令行工具与开发环境',/^(?:pynecore-ide|dependency-versions)$/],
+    ['AI漫剧与短视频','角色与分镜美术设定',/^novel-art$|美术设定集/],
+    ['数据分析与科学研究','网页资料检索与引用',/^anysearch$/],
     ['AI自动化与助手','第三方服务连接与自动化',/^agentready-navigator$/],
     ['AI自动化与助手','任务拆解与项目跟进',/^daily-dashboard$/],
     ['AI自动化与助手','记忆留存与会话交接',/^catch-up$/],

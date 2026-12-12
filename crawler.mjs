@@ -74,7 +74,30 @@ export function makeGitHub(token, fetcher = fetch, now = Date.now) {
     }
     return fail('github_unavailable');
   }
-  return { json, stats: () => ({ requests:Math.min(attempts,LIMITS.requests), errors:Object.fromEntries(errors) }) };
+  // Optional lookahead for large collections. Do not send API credentials, advance a
+  // checkpoint without verifying its Git blob, or hold a scheduled publication open.
+  let rawRequests=0, extraVerified=0, rawPaused=false, rawDeadline=0;
+  async function extraFile(slug,commit,entry) {
+    if (!rawDeadline) rawDeadline=now()+45_000;
+    if (rawPaused || now()>=rawDeadline || rawRequests>=144 || cooldownUntil>now() ||
+        !IDENTITY.test(slug) || !/^[a-f0-9]{40}$/.test(commit) ||
+        !/^[a-f0-9]{40}$/.test(entry.sha) || !SKILL_PATH.test(entry.path) || SKIP_PATH.test(entry.path)) return null;
+    const url = 'https://raw.githubusercontent.com/'+slug+'/'+commit+'/'+entry.path.split('/').map(encodeURIComponent).join('/');
+    rawRequests++;
+    try {
+      const res=await fetcher(new URL(url),{redirect:'error',signal:AbortSignal.timeout(4500)});
+      if (!res.ok || Number(res.headers.get('content-length'))>70_000) {
+        await res.body?.cancel();
+        if (![404,410].includes(res.status)) rawPaused=true;
+        return null;
+      }
+      const bytes=Buffer.from(await res.arrayBuffer());
+      if (bytes.length>70_000 || createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex')!==entry.sha) return null;
+      extraVerified++;
+      return bytes.toString('utf8');
+    } catch { rawPaused=true; return null; }
+  }
+  return { json, extraFile, stats: () => ({ requests:Math.min(attempts,LIMITS.requests),rawRequests,extraVerified,rawPaused,errors:Object.fromEntries(errors) }) };
 }
 
 function repoSlug(value) {
@@ -428,6 +451,19 @@ export async function checkEntries(api, repo, previous, now, catalogSkillPaths, 
   const pending = checkpoint.pending;
   let failed = false;
   const deferred = [];
+  function accept(entry, text, blob) {
+    const evidence = inspectSkill(text,repo,entry.path,{license:repo.license,readme:checkpoint.readme});
+    if (!evidence) return;
+    const id = entryId(repo,entry.path);
+    const verifiedAt = new Date(now).toISOString();
+    if (!Object.hasOwn(ledger,id)) {
+      const known = catalogSkillPaths.get(repo.slug + ':' + entry.path) ||
+        previous.entries?.find(item=>item.path === entry.path);
+      ledger[id] = known ? originalDate(known.firstDiscoveredAt,now) : tracking ? verifiedAt : null;
+    }
+    checkpoint.accepted.push({...evidence,path:entry.path,commit:checkpoint.commit,blob,
+      verifiedAt,firstDiscoveredAt:originalDate(ledger[id],now)});
+  }
   for (const entry of pending.splice(0,3)) {
     const encodedPath = entry.path.split('/').map(encodeURIComponent).join('/');
     const source = await api.json(entry.sha ? '/repos/' + repo.slug + '/git/blobs/' + entry.sha :
@@ -436,19 +472,16 @@ export async function checkEntries(api, repo, previous, now, catalogSkillPaths, 
       if (!['github_404','github_410'].includes(source.cause)) {failed=true;deferred.push(entry);}
       continue;
     }
-    const text = Buffer.from(source.data.content, 'base64').toString('utf8');
-    const evidence = inspectSkill(text,repo,entry.path,{license:repo.license,readme:checkpoint.readme});
-    if (evidence) {
-      const id = entryId(repo,entry.path);
-      const verifiedAt = new Date(now).toISOString();
-      if (!Object.hasOwn(ledger,id)) {
-        const known = catalogSkillPaths.get(repo.slug + ':' + entry.path) ||
-          previous.entries?.find(item=>item.path === entry.path);
-        // Earlier collectors kept only the top 12 paths. Baseline a complete legacy scan first.
-        ledger[id] = known ? originalDate(known.firstDiscoveredAt,now) : tracking ? verifiedAt : null;
-      }
-      checkpoint.accepted.push({...evidence,path:entry.path,commit:checkpoint.commit,blob:entry.sha || source.data.sha,
-        verifiedAt,firstDiscoveredAt:originalDate(ledger[id],now)});
+    accept(entry, Buffer.from(source.data.content, 'base64').toString('utf8'), entry.sha || source.data.sha);
+  }
+  // Keep the ordinary three reads as a guaranteed path. Optional failures leave
+  // the next file first in line for the next authenticated API check.
+  if (!failed && api.extraFile) {
+    for (let i=0; i<9 && pending.length; i++) {
+      const text=await api.extraFile(repo.slug,checkpoint.commit,pending[0]);
+      if (text===null) break;
+      const entry=pending.shift();
+      accept(entry,text,entry.sha);
     }
   }
   checkpoint.pending.push(...deferred);
@@ -516,6 +549,13 @@ function allocate(rows,slots,limit,now) {
   }
   for (const list of Object.values(lanes)) list.sort(oldest);
   lanes.refresh.sort((a,b)=>Number(!!cacheValid(a,now))-Number(!!cacheValid(b,now)) || oldest(a,b));
+  // Expired retries must not wait another full rotation through hundreds of repos.
+  // Keep the remaining capacity available for ordinary, oldest-first continuations.
+  for (const lane of ['regular','large']) {
+    const list=lanes[lane];
+    const due=list.filter(r=>r.checkpoint.attempt>0).slice(0,2);
+    lanes[lane]=[...due,...list.filter(row=>!due.includes(row))];
+  }
   const first = lanes.first;
   const reserve = Math.floor(slots.first / 3);
   const small = first.filter(row=>row.repo.stars <= 500).slice(0,reserve);

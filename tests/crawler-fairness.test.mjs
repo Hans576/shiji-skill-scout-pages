@@ -125,3 +125,46 @@ test('GitHub client enforces the unchanged 430 actual request ceiling',async()=>
   assert.equal(requests,430);
   assert.equal(api.stats().errors.request_budget,20);
 });
+
+test('pinned supplemental reads verify Git contents and never expose credentials or discard a pending file', async()=>{
+  const {createHash}=await import('node:crypto');
+  const body=Buffer.from('Example body');
+  const blob=createHash('sha1').update('blob '+body.length+'\0').update(body).digest('hex');
+  const commit='a'.repeat(40);
+  let status=200,rawCount=0;
+  const api=makeGitHub('private-sample',async (u,opts)=>{
+    if (u.hostname==='api.github.com') return Response.json({encoding:'base64',content:body.toString('base64')});
+    rawCount++;
+    assert.equal(u.hostname,'raw.githubusercontent.com');
+    assert(u.pathname.includes('/'+commit+'/'));
+    assert.equal(opts.headers?.Authorization,undefined);
+    assert.equal(opts.redirect,'error');
+    return new Response(body,{status});
+  });
+  const pending=many(16,i=>({sha:blob,path:'tool '+i+'/SKILL.md'}));
+  const prev={checkpoint:{pending,accepted:[],commit,attempt:0,preferred:[]}};
+  const next=await checkEntries(api,row(1).repo,prev,now,new Map());
+  assert.equal(next.checkpoint.pending.length,4);
+  assert.equal(next.checkpoint.pending[0].path,'tool 12/SKILL.md');
+  assert.equal(api.stats().requests,3);
+  assert.equal(api.stats().extraVerified,9);
+  assert.equal(pending.length,16);
+  assert.equal(await api.extraFile('team/test',commit,{sha:'b'.repeat(40),path:'SKILL.md'}),null);
+  status=429;
+  const paused=await checkEntries(api,row(1).repo,prev,now,new Map());
+  assert.equal(paused.checkpoint.pending.length,13);
+  assert.equal(api.stats().rawPaused,true);
+  await checkEntries(api,row(1).repo,prev,now,new Map());
+  assert.equal(rawCount,11);
+});
+
+test('a due retry has a turn despite long queues, without crowding out normal collections',()=>{
+  const repos=many(70,i=>checkpoint(i+1,20));
+  const first=repos.slice(0,5);
+  for (const item of first) Object.assign(item.checkpoint,{retryAt:now-100,attempt:1});
+  repos[1].checkpoint.retryAt=now+500;
+  const picked=planChecks(repos,now).picked;
+  assert.equal(picked.filter(x=>first.includes(x)).length,2);
+  assert.ok(!picked.includes(repos[1]));
+  assert.equal(picked.length,35);
+});

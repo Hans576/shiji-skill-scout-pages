@@ -99,6 +99,8 @@ jobs:
             console.log('- GitHub 主采样 ' + h.scheduledSlots + '，GitHub 补采 ' + h.recoveredSlots + '，独立补采 ' + h.externalSlots);
             console.log('- 采集部分成功 ' + h.partialSlots + '，有失败队列恢复记录的时段 ' + h.retryRecoverySlots);
             console.log('- 待续查仓库 ' + d.coverage.pendingVerification + '，待重试 ' + d.coverage.retryPending);
+          console.log('- 额外核对文件 ' + (d.coverage.extraVerified || 0) + '，补查请求 ' + (d.coverage.rawRequests || 0) +
+            (d.coverage.rawPaused ? '，补查已暂停，保留进度' : ''));
           }
           JS
           node scripts/enrich-card-copy.mjs --radar
