@@ -70,3 +70,19 @@ test('radar uses Pages first, recovers from errors, ignores older mirrors and pr
     if(count===2)assert.match(calls[1],/^https:\/\/raw\.githubusercontent\.com\/Hans576\/shiji-skill-scout-pages\/main\//);
   }
 });
+
+test('new real-world task families override incidental words in the description',()=>{
+  const titles={
+    'agent-architecture-audit':'检查智能助手的运行问题','approval-boundaries':'列出需先确认的操作',
+    'clone-website':'按原页面还原网站','content-factory-operator':'安排内容制作与发布',
+    'gimi-illustration':'按文章段落设计配图','ian-xiaohei-illustrations':'制作手绘风文章插图',
+    'orquer-orchestrator':'协调多个助手分工','moto-global-flasher':'核对设备与固件版本',
+    'afk':'整理离开期间的项目改动'
+  };
+  for(const [name,title] of Object.entries(titles)){
+    const item=api.suggestCopy({name,entryPath:'SKILL.md',summaryClean:'Notes about memory and project plans'});
+    assert.equal(item.method,'scenario');
+    assert.equal(item.title,title);
+    assert.ok(valid(item.prompt));
+  }
+});

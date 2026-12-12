@@ -82,3 +82,22 @@ test('an upstream truncated tree stays marked incomplete without repeating exhau
   assert.equal((await checkEntries(api,{...repo,pushedAt:'newer-commit'},row,future,noCatalog)).cached,undefined);
   assert.ok(api.calls.length>before);
 });
+
+test('64 character Git commits, trees and blobs advance a previously failed checkpoint', async()=>{
+  const sha='c'.repeat(64),tree='d'.repeat(64),file='e'.repeat(64);
+  const steps = [];
+  const api={json:async route=>{
+    steps.push(route);
+    if (route.endsWith('/commits/main')) return {ok:true,data:{sha,commit:{tree:{sha:tree}}}};
+    if (route.endsWith('/trees/'+tree+'?recursive=1')) return {ok:true,data:{tree:[
+      {type:'blob',path:'SKILL.md',mode:'100644',size:555,sha:file},
+      {type:'blob',path:'bad/SKILL.md',mode:'100644',size:555,sha:file.slice(1)}
+    ]}};
+    assert.ok(route.endsWith('/blobs/'+file));
+    return {ok:true,data:{encoding:'base64',content:'AA=='}};
+  }};
+  const row=await checkEntries(api,repo,{checkpoint:{attempt:15,retryAt:now}},now,noCatalog);
+  assert.equal(steps.length,3);
+  assert.equal(row.checked,now);
+  assert.equal(row.checkpoint,null);
+});

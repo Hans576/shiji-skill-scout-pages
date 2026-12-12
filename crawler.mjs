@@ -16,6 +16,7 @@ const CHECK_SLOTS = {first:12, regular:10, large:6, refresh:7};
 const TRACK_SLOTS = {first:24, regular:24, large:14, refresh:18};
 const LIMITS = { requests: 430, catalogRepos: 180, trackedRepos: 80, newRepos: 42, checksPerRun: 35, visible: 58 };
 const IDENTITY = /^[a-z0-9-]{1,39}\/[a-z0-9_.-]{1,100}$/i;
+const GIT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 const SKILL_PATH = /^(?:(?:\.?(?:[a-z0-9_][a-z0-9_. -]*))\/)*SKILL\.md$/i;
 const SKIP_PATH = /(?:^|\/)(?:node_modules|vendor|test|tests|fixtures|examples|templates|archive|archived|deprecated)(?:\/|$)/i;
 const EXCLUDE_PURPOSE = /\b(?:malware|ransomware|phishing|red teaming|pentest|penetration testing|exploit development|weaponization|shellcode|privilege escalation|vulnerability exploitation|offensive cyber|unauthorized access|pathogens?|bioweapons?|virology|toxin|gene synthesis|viral vector|firearms?|bombmaking|missile guidance|attack drones?)\b|渗透测试|漏洞利用|攻击复现|绕过检测|武器制造|病原体|基因合成/i;
@@ -80,8 +81,8 @@ export function makeGitHub(token, fetcher = fetch, now = Date.now) {
   async function extraFile(slug,commit,entry) {
     if (!rawDeadline) rawDeadline=now()+45_000;
     if (rawPaused || now()>=rawDeadline || rawRequests>=144 || cooldownUntil>now() ||
-        !IDENTITY.test(slug) || !/^[a-f0-9]{40}$/.test(commit) ||
-        !/^[a-f0-9]{40}$/.test(entry.sha) || !SKILL_PATH.test(entry.path) || SKIP_PATH.test(entry.path)) return null;
+        !IDENTITY.test(slug) || !GIT_ID.test(commit) ||
+        !GIT_ID.test(entry.sha) || !SKILL_PATH.test(entry.path) || SKIP_PATH.test(entry.path)) return null;
     const url = 'https://raw.githubusercontent.com/'+slug+'/'+commit+'/'+entry.path.split('/').map(encodeURIComponent).join('/');
     rawRequests++;
     try {
@@ -92,7 +93,7 @@ export function makeGitHub(token, fetcher = fetch, now = Date.now) {
         return null;
       }
       const bytes=Buffer.from(await res.arrayBuffer());
-      if (bytes.length>70_000 || createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex')!==entry.sha) return null;
+      if (bytes.length>70_000 || createHash(entry.sha.length===64?'sha256':'sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex')!==entry.sha) return null;
       extraVerified++;
       return bytes.toString('utf8');
     } catch { rawPaused=true; return null; }
@@ -351,7 +352,7 @@ async function attachStarHistory(api, entries, state, now) {
 function preferEntries(tree, preferredPaths) {
   return tree
     .filter(node => node.type === 'blob' && /^100(?:644|755)$/.test(node.mode) && node.size <= 70_000 && node.size > 130 &&
-      /^[a-f0-9]{40}$/i.test(node.sha || '') && SKILL_PATH.test(node.path || '') && !SKIP_PATH.test(node.path))
+      GIT_ID.test(node.sha || '') && SKILL_PATH.test(node.path || '') && !SKIP_PATH.test(node.path))
     .sort((a,b) => Number(preferredPaths.has(b.path)) - Number(preferredPaths.has(a.path)) ||
       Number(b.path === 'SKILL.md') - Number(a.path === 'SKILL.md') || a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
 }
@@ -429,8 +430,8 @@ export async function checkEntries(api, repo, previous, now, catalogSkillPaths, 
       const revision = await api.json('/repos/' + repo.slug + '/commits/' + encodeURIComponent(pinnedCommit || repo.defaultBranch));
       commit = revision.data?.sha;
       treeSha = revision.data?.commit?.tree?.sha;
-      if (!revision.ok || !/^[a-f0-9]{40}$/i.test(commit || '') || (pinnedCommit && commit !== pinnedCommit) ||
-          !/^[a-f0-9]{40}$/i.test(treeSha || '')) return retry(checkpoint);
+      if (!revision.ok || !GIT_ID.test(commit || '') || (pinnedCommit && commit !== pinnedCommit) ||
+          !GIT_ID.test(treeSha || '')) return retry(checkpoint);
     }
     const treeResponse = await api.json('/repos/' + repo.slug + '/git/trees/' + treeSha + '?recursive=1');
     if (!treeResponse.ok || !Array.isArray(treeResponse.data?.tree)) return retry(checkpoint);

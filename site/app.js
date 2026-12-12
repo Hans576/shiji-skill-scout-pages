@@ -526,6 +526,12 @@ function predictSkillMeta(name, desc, url = '') {
   else eco = '个人收录';
 
   const rules = [
+    ['AI自动化与助手','多Agent协作与质检',/agent-architecture-audit|approval-boundaries|orchestrator|多助手分工/],
+    ['AI自动化与助手','定时任务与自动流',/^afk$|while you.re away/],
+    ['网站与代码开发','前端框架与网页动效',/clone-website|website-clone|网页还原/],
+    ['自媒体图文与写作','文章配图、插画与封面',/illustrations?\b|文章配图|正文配图/],
+    ['自媒体图文与写作','内容策划与编辑运营',/content-factory|content operations|内容运营/],
+    ['行业与专业应用','硬件、电子与工业控制',/global-flasher|fastboot firmware/],
     ['网站与代码开发','命令行工具与开发环境',/^(?:pynecore-ide|dependency-versions)$/],
     ['AI漫剧与短视频','角色与分镜美术设定',/^novel-art$|美术设定集/],
     ['数据分析与科学研究','网页资料检索与引用',/^anysearch$/],
@@ -838,7 +844,7 @@ function radarActiveItems() {
 
 function fixedSkillSource(url) {
   const source = parseIngestGitHub(url);
-  return source && /^[a-f0-9]{40}$/i.test(source.ref || '') && /(?:^|\/)SKILL\.md$/i.test(source.path) ? source : null;
+  return source && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(source.ref || '') && /(?:^|\/)SKILL\.md$/i.test(source.path) ? source : null;
 }
 
 function sameSkillRevision(first, second) {

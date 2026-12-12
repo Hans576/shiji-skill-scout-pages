@@ -108,6 +108,15 @@
   };
   // The same rules run in the publisher and in direct browser searches.
   const EXTRA_CASES = [
+    [/\b(?:approval boundaries|approval gates?|permission gates?|approval class|human in the loop)\b|操作确认|审批边界/i,'列出需先确认的操作','计划操作、权限范围','逐项确认清单','帮我评估整理网盘时的重命名、共享和删除操作，逐项说明风险和哪些必须先问我。'],
+    [/\b(?:agent architecture audit|agent stack|audit agents?|agent audit|audit agent architecture)\b|助手架构检查/i,'检查智能助手的运行问题','助手配置、脱敏日志','问题证据与修复顺序','核查客服助手反复调用同一工具的原因，对照日志标出异常步骤，按影响排出修复顺序。'],
+    [/\b(?:clone (?:a )?websites?|website clon(?:e|ing)|site recreation|recreate (?:a )?(?:site|page))\b|还原网页/i,'按原页面还原网站','自有网页与素材','可预览的还原页面','按我自己的作品集首页还原导航、项目网格和页脚，给出可预览页面并标明缺少的素材。'],
+    [/\b(?:content factor(?:y|ies)|content operations|editorial workflow|content pipeline)\b|内容生产流程/i,'安排内容制作与发布','选题、渠道、人手','选题排期和审核清单','为两人团队安排一周三篇产品教程，从选题、取材到审稿列出负责人和截止日，先不发布。'],
+    [/\b(?:xiaohei illustrations?|小黑插画)\b|小黑.*手绘/i,'制作手绘风文章插图','正文、需要解释的观点','手绘插图和插入位置','给这篇讲拖延的文章配两幅白底手绘图，用红色批注突出关键转折，标明各放在哪段。'],
+    [/\b(?:illustrations?|article artwork|illustrated blog)\b|正文配图|文章插图/i,'按文章段落设计配图','文章正文、画面风格','正文配图与搭配段落','为这篇旅行随笔挑两段适合配图的文字，分别配上暖色故事书风格的插画，注明放置位置。'],
+    [/\b(?:orchestrator|orchestrate agents|task dispatch(?:ing)?|agent coordination)\b|多助手分工/i,'协调多个助手分工','项目目标、可用助手','分工与汇总安排','将竞品调研分给三位助手，分别整理价格、功能和口碑，写清各自交付格式与最终汇总方式。'],
+    [/\b(?:firmware flash(?:er|ing)|global flasher|fastboot firmware|stock firmware)\b|固件刷写/i,'核对设备与固件版本','设备型号、固件信息','匹配项与风险清单','根据我提供的手机型号、地区和官方固件清单，标出不匹配项及缺失信息，只做核对，不执行刷写。'],
+    [/\b(?:while you.re away|afk|autonomous maintenance|unattended coding)\b|离线代办/i,'整理离开期间的项目改动','项目范围、允许的改动','本地改动和交接报告','在本地独立分支优化空列表提示，记录改动、验证步骤和未决问题，不合并、不推送。'],
     [/\b(?:external service|api provider|live data source|service discovery|api directory|mcp directory)\b|外部服务选型/i,'比较外部服务的接入方式','业务需求、访问限制','候选服务与接入清单','给需要实时天气的行程页挑两种公开数据源，对比授权、费用和更新频率，不申请密钥。'],
     [/\b(?:daily dashboard|ranked todos|standup|daily briefing|daily planner)\b|每日待办|晨会简报/i,'整理今天的项目待办','昨天的进度和遗留事项','按优先级排序的今日清单','核对昨天未完成的项目，按优先级列出今天前三件事，单独标出需要我决定的问题。'],
     [/\b(?:catch up|session summary|handoff notes|resume (?:a )?session|session handoff|current.state brief)\b|恢复工作进度|交接记录/i,'接续上次的工作进度','项目记录和近期改动','进度摘要和下一步','对照上次交接记录和当前项目，列出已完成、停在哪里和下一步从哪个文件开始。'],
