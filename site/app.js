@@ -1702,7 +1702,7 @@ function filterDiscovery(skills, ranking = false) {
     <div class="discovery-quick-choices" role="group" aria-label="常用用途">
       ${options('purpose', [{id:'', label:'全部用途'}, ...commonPurposes])}
     </div>
-    <button type="button" class="discovery-filter-toggle" id="discovery-filter-toggle" title="更多筛选、排序与批量管理" aria-label="更多筛选、排序与批量管理" aria-expanded="${ui.discoveryFiltersOpen}" aria-controls="discovery-advanced">
+    <button type="button" class="discovery-filter-toggle" id="discovery-filter-toggle" title="更多筛选、排序与批量管理" aria-label="更多筛选、排序与批量管理" aria-expanded="${ui.discoveryFiltersOpen}" aria-controls="discovery-advanced discovery-results">
       <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h18M6 12h12M9 18h6"/></svg>
       ${activeFilters.length ? ` <span>${activeFilters.length}</span>` : ''}
     </button>
@@ -2986,8 +2986,10 @@ document.addEventListener('click', e => {
   const discoveryToggle = t.closest('#discovery-filter-toggle');
   if (discoveryToggle) {
     ui.discoveryFiltersOpen = !ui.discoveryFiltersOpen;
-    discoveryToggle.setAttribute('aria-expanded', ui.discoveryFiltersOpen);
-    document.getElementById('discovery-advanced').hidden = !ui.discoveryFiltersOpen;
+    // Extra categories and steps are computed only on demand. Refresh both
+    // the choices and the sorting / batch controls on the very first click.
+    render(true);
+    document.getElementById('discovery-filter-toggle')?.focus({preventScroll:true});
     return;
   }
   const discoveryChoice = t.closest('#discovery-filters :is([data-purpose], [data-industry], [data-step])');

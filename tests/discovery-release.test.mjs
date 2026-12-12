@@ -99,3 +99,20 @@ test('show a later empty retry queue separately without masking other sources or
   }
   assert.match(status({coverage:failed},Date.parse(checkedAt)),/部分来源待核对/);
 });
+
+test('the first filter click builds on-demand categories and reveals sorting and batch actions together',()=>{
+  const from = app.indexOf('  const discoveryToggle =');
+  const body = app.slice(from,app.indexOf('  const discoveryChoice =',from));
+  const ui = {discoveryFiltersOpen:false};
+  let refreshed, focused;
+  const button = {focus:()=>{focused=true}};
+  const click = vm.runInNewContext('()=>{'+body+'}', {
+    ui, t:{closest:()=>button}, render:()=>{refreshed=ui.discoveryFiltersOpen},
+    document:{getElementById:id=>id==='discovery-filter-toggle'?button:null}
+  });
+  click();
+  assert.equal(refreshed,true);
+  assert.equal(focused,true);
+  click();
+  assert.equal(refreshed,false);
+});
