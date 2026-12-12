@@ -86,3 +86,16 @@ test('new real-world task families override incidental words in the description'
     assert.ok(valid(item.prompt));
   }
 });
+
+test('show a later empty retry queue separately without masking other sources or changing sample time',()=>{
+  const src=app.slice(app.indexOf('function partialStatus('),app.indexOf('function radarStatusMarkup('));
+  const status=vm.runInNewContext(src+';partialStatus',{usableSample:Date.parse,esc:String,localDate:String});
+  const checkedAt='2026-12-12T09:40:42.977Z';
+  const failed={failedChecks:1,retryPending:1,discoveryLanes:6,totalLanes:6,errors:{github_404:1},retryUpdate:{pending:0,checkedAt}};
+  const sample=Date.parse('2026-12-12T09:33:25.478Z');
+  assert.match(status({coverage:failed},sample),/无待重试项/);
+  for(const change of [{discoveryLanes:5},{errors:{github_rate_limited:1}},{retryUpdate:null},{retryUpdate:{pending:1,checkedAt}}]){
+    assert.match(status({coverage:{...failed,...change}},sample),/部分来源待核对/);
+  }
+  assert.match(status({coverage:failed},Date.parse(checkedAt)),/部分来源待核对/);
+});

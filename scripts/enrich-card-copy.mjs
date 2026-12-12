@@ -1,4 +1,4 @@
-import {appendFileSync, readFileSync, writeFileSync} from 'node:fs';
+import {appendFileSync, existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import vm from 'node:vm';
 import { readCatalog } from './read-catalog.mjs';
@@ -68,6 +68,18 @@ function prepareRadar() {
     row.cardInput=copy.input;
     row.cardOutput=copy.output;
     counts[copy.method]++;
+  }
+  // An out-of-cycle recheck can finish before the next half-hour sample.
+  // Report its queue separately, preserving the original sample, status and timestamps.
+  const stateFile = new URL('../data/radar-state.json',site);
+  if (radar.status === 'partial' && radar.coverage?.retryPending && existsSync(stateFile)) {
+    const state = JSON.parse(readFileSync(stateFile,'utf8'));
+    const repos = Object.values(state.repositories || {});
+    const pending = repos.filter(r=>r.checkpoint?.attempt>0).length + Object.keys(state.metadataRetry || {}).length;
+    const checked = repos.filter(r=>r.checked>Date.parse(radar.sampledAt) && r.checked===r.lastCheckedAttempt && !r.checkpoint?.attempt);
+    if (checked.length >= radar.coverage.retryPending && pending === 0) {
+      radar.coverage.retryUpdate = {pending,checkedAt:new Date(Math.max(...checked.map(r=>r.checked))).toISOString()};
+    }
   }
   console.log('Radar copy',JSON.stringify(counts));
   writeFileSync(new URL('data/radar.json',site),JSON.stringify(radar)+'\n');

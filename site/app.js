@@ -532,6 +532,7 @@ function predictSkillMeta(name, desc, url = '') {
     ['自媒体图文与写作','文章配图、插画与封面',/illustrations?\b|文章配图|正文配图/],
     ['自媒体图文与写作','内容策划与编辑运营',/content-factory|content operations|内容运营/],
     ['行业与专业应用','硬件、电子与工业控制',/global-flasher|fastboot firmware/],
+    ['PPT与办公','云盘、文件与媒体整理',/storage-analy[sz]er|disk-usage|磁盘占用|存储分析/],
     ['网站与代码开发','命令行工具与开发环境',/^(?:pynecore-ide|dependency-versions)$/],
     ['AI漫剧与短视频','角色与分镜美术设定',/^novel-art$|美术设定集/],
     ['数据分析与科学研究','网页资料检索与引用',/^anysearch$/],
@@ -1093,6 +1094,17 @@ function renderDailyStars(history, expanded = false) {
   </details>`;
 }
 
+function partialStatus(data,sampledAt) {
+  const c = data.coverage || {};
+  const later = usableSample(c.retryUpdate?.checkedAt);
+  const checked = later && later > sampledAt && c.retryUpdate?.pending === 0;
+  if (checked && c.failedChecks === c.retryPending && c.failedChecks > 0 &&
+      c.discoveryLanes === c.totalLanes && Object.keys(c.errors || {}).every(k=>['github_301','github_404','github_410'].includes(k))) {
+    return '<span>上次未读到的仓库已复查 · ' + esc(localDate(c.retryUpdate.checkedAt)) + ' 无待重试项</span>';
+  }
+  return '<strong class="radar-stale">部分来源待核对</strong>';
+}
+
 function radarStatusMarkup(data, localLast) {
   const at = data?.sampledAt || localLast;
   const sampledAt = usableSample(at);
@@ -1101,7 +1113,7 @@ function radarStatusMarkup(data, localLast) {
     sampledAt ? `<span>云端定时榜单更新于 <time datetime="${esc(at)}">${esc(localDate(at))}</time></span>` :
       `<span>${radarRead ? '正在读取云端定时榜单…' : '云端定时榜单暂未读取'}</span>`,
     late ? '<strong class="radar-stale">榜单更新延迟</strong>' : '',
-    data?.status === 'partial' ? '<strong class="radar-stale">部分来源待核对</strong>' : '',
+    data?.status === 'partial' ? partialStatus(data,sampledAt) : '',
   ].filter(Boolean).join('');
 }
 
@@ -1318,7 +1330,8 @@ async function fetchLiveGithubRadar(silent = false) {
   }
   try {
     const data = await readRadarSnapshot({refresh:true});
-    if (silent && radarSnapshot && data.sampledAt === radarSnapshot.sampledAt && data.snapshotId === radarSnapshot.snapshotId) {
+    if (silent && radarSnapshot && data.sampledAt === radarSnapshot.sampledAt && data.snapshotId === radarSnapshot.snapshotId &&
+        data.coverage?.retryUpdate?.checkedAt === radarSnapshot.coverage?.retryUpdate?.checkedAt) {
       if (ui.radarNotice && ui.radarNotice !== '榜单已读取，本页未写入本地存档。') {
         ui.radarNotice = '';
         renderNeeded = true;
