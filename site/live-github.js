@@ -215,10 +215,32 @@
   const repositoryUrl = repo => 'https://github.com/' + repo;
   const githubSearchUrl = query => 'https://github.com/search?' + new URLSearchParams({q:query,type:'repositories'});
 
+  // Use the same task as the local results and the workflow picker. Narrow
+  // a spoken request to search terms before sending a manual GitHub query.
+  const TASK_TERMS = {
+    'reference-video':['video to prompt','video prompt reverse','reverse prompt','视频反推'],
+    'meeting-actions':['meeting notes','meeting minutes','action items','会议纪要'],
+    'audio-transcript':['transcription','speech to text','whisper','音频转写'],
+    'sheet-cleanup':['xlsx','spreadsheet','excel','表格去重'],
+    'scan-text':['ocr','scan to text','文字识别'],
+    'pdf-to-sheet':['pdf to excel','pdf to xlsx','PDF转Excel'],
+    'web-from-image':['screenshot to code','image to code','截图转代码'],
+    'web-visual':['frontend design','web design','ui ux','网页设计'],
+    'natural-writing':['humanizer','rewrite','去AI味'],
+    'chart-data':['data visualization','chart','数据图表'],
+    'video-cleanup':['video editing','remove silence','口播剪辑'],
+    'video-captions':['captions','subtitles','视频字幕'],
+    'game-design':['game design','gameplay','游戏策划'],
+    'level-design':['level design','关卡设计']
+  };
   function expandQuery(rawQuery) {
     const cleaned = scrub(rawQuery).normalize('NFKC').slice(0, 100);
     const direct = githubIdentity(cleaned)?.repo || (SLUG.test(cleaned) && cleaned.toLowerCase());
     if (direct) return [direct];
+    if (/\p{Script=Han}/u.test(cleaned)) {
+      const intent = globalThis.ScoutSearch?.taskId?.(cleaned);
+      if (intent && Object.hasOwn(TASK_TERMS,intent)) return TASK_TERMS[intent].slice();
+    }
     const mapped = /\p{Script=Han}/u.test(cleaned) || /^(?:pptx?|ue[45]?)$/i.test(cleaned)
       ? INTENTS.find(([pattern]) => pattern.test(cleaned))?.[1] : null;
     if (mapped) return mapped.slice();
@@ -229,6 +251,7 @@
   function localizedTerm(query, terms) {
     const phrase = scrub(query).normalize('NFKC');
     if (!/\p{Script=Han}/u.test(phrase) || !terms.some(term => /^[a-z\d]/i.test(term))) return '';
+    if (terms.length > 1 && /\p{Script=Han}/u.test(terms.at(-1))) return terms.at(-1);
     const chinese = phrase.match(/[\p{Script=Han}]{2,}/gu)?.join(' ') || '';
     return scrub(chinese.replace(/^(?:帮我|给我|找一个|有没有|我想要|我想|我需要|请)+/, '')).slice(0,32);
   }
@@ -756,7 +779,7 @@
       if (!expanded.length) return {...output(context,[]),expanded};
       const index = catalogIndex(catalog);
       const localized = localizedTerm(rawQuery,expanded);
-      const terms = localized ? [...expanded,localized] : expanded;
+      const terms = localized && !expanded.includes(localized) ? [...expanded,localized] : expanded;
       const cacheKey = terms.join('\0').toLowerCase();
       const cached = recentSearch.get(cacheKey);
       if (cached?.at > clock()-3*MINUTE) return {...cached.result,cards:withCoverage(cached.result.cards,index),

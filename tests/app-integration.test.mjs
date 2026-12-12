@@ -62,6 +62,22 @@ test('goals keep an existing script, and single tasks do not open an unrelated w
   for (const [brief,id] of [['制作路演 PPT','wf_office'],['设计网站','wf_web'],['做个UE5原型','wf_game']])
     assert.equal(suggestPlan(brief).id,id);
 });
+test('manual GitHub lookup uses the same specific task as local search and preserves direct repository names',()=>{
+  const ctx=runtime();
+  vm.runInContext(read('live-github.js'),ctx);
+  const expand=ctx.ScoutLiveGithub.expandQuery;
+  for(const [query,term] of [
+    ['我发一段成片，倒推镜头的提示词','video to prompt'],
+    ['把周会上的分工和负责人列出来','meeting notes'],
+    ['把采访录音转成文字','transcription'],
+    ['订单表按手机号只保留一条','xlsx'],
+    ['照着这张截图生成网页代码','screenshot to code'],
+    ['请把这些销量画成折线图','data visualization'],
+    ['https://github.com/team/one','team/one'],
+    ['remotion','remotion']
+  ]) assert.equal(expand(query)[0],term,query);
+});
+
 test('rising list requires current stars, valid time windows and meaningful gains before ranking by speed',()=>{
   const ctx=runtime();
   ctx.ui={radarNiche:false};
