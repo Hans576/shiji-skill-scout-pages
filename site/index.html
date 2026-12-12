@@ -4,34 +4,99 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>拾技 · Skill Scout — AI 技能发现与个人工作台</title>
-  <link rel="stylesheet" href="./workflows.css?v=20261212b">
-  <link rel="stylesheet" href="./discovery-hero.css?v=20261212b">
+  <link rel="stylesheet" id="workshop-style" href="./workflows.css?v=20261212b" media="print" onload="this.media='all'">
+  <style id="first-screen-css">
+#filter-region:not(.is-discovery) .discovery-hero-only { display: none; }
+
+.main { position: relative; isolation: isolate; }
+
+.is-discovery .discovery-search-shell {
+  display: flex;
+  align-items: center;
+  min-height: 190px;
+  padding: 28px 0;
+  margin-bottom: 14px;
+}
+
+.is-discovery .discovery-search-content { width: min(585px, 61%); min-width: 0; }
+.discovery-hero-title {
+  margin: 0 0 16px;
+  color: var(--text);
+  font: 700 clamp(32px, 3.45vw, 49px)/1.16 'Songti SC', 'Noto Serif CJK SC', 'SimSun', serif;
+  letter-spacing: .025em;
+}
+
+[data-theme="dark"] .discovery-hero-title { color: #fbf5e9; text-shadow: 0 1px 10px #141125b0; }
+
+#filter-region.is-discovery .discovery-search-shell .search-bar-wrap { margin: 0; flex-wrap: nowrap; gap: 8px; }
+#filter-region.is-discovery .discovery-search-shell #search-input {
+  min-height: 47px;
+  border-color: #f0e7e2;
+  background: #fbf7ef;
+  color: #211b34;
+  box-shadow: none;
+  font-size: 15px;
+}
+
+#filter-region.is-discovery .discovery-search-shell #search-input::placeholder { color: #695e77; opacity: 1; }
+#filter-region.is-discovery .discovery-search-shell #search-input:focus { outline: 2px solid #9586ff; outline-offset: 2px; }
+.is-discovery .discovery-search-shell .search-input-box svg { color: #594e6c; }
+.is-discovery .discovery-search-shell .search-clear { color: #594e6c; background: #eee6f0; }
+.discovery-hero-submit {
+  min-width: 78px;
+  min-height: 47px;
+  border: 1px solid #6f62ff;
+  border-radius: 9px;
+  background: #4535ef;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.discovery-hero-submit:hover { background: #5142f1; }
+.discovery-hero-submit:focus-visible { outline: 2px solid #b0a3ff; outline-offset: 2px; }
+
+@media (max-width: 700px) {
+  .is-discovery .discovery-search-shell { min-height: 133px; padding: 18px 0; }
+  .is-discovery .discovery-search-content { width: 100%; }
+  .discovery-hero-title { margin-bottom: 11px; font-size: 29px; }
+  .discovery-hero-submit { min-width: 55px; font-size: 14px; }
+  #filter-region.is-discovery .discovery-search-shell #search-input { padding-inline: 35px 44px; font-size: 13px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar .brand-logo { transition: none; }
+  .sidebar .brand:hover .brand-logo { transform: none; }
+}
+</style>
   <link rel="icon" href="./scout-mark-coral.png" type="image/png">
   <script>
     document.documentElement.dataset.scoutStart = location.hash === '#workshop' ? 'workshop' : 'discovery';
+    if (location.hash === '#workshop') document.getElementById('workshop-style').media = 'all';
     try {
       document.documentElement.dataset.theme = localStorage.getItem('skill-scout.theme') === 'dark' ? 'dark' : 'light';
     } catch {}
     window.addEventListener('error', event => {
-      if (event.target?.id !== 'scout-app') return;
+      if (!event.target?.matches?.('script[data-essential]')) return;
+      document.documentElement.dataset.bootFailed = 'true';
       document.addEventListener('DOMContentLoaded', () => {
         const panel = document.getElementById('scout-loading');
-        if (panel) panel.textContent = '页面暂时未能加载，请刷新页面重试。';
+        if (panel) panel.innerHTML = '完整目录加载失败，仍可用下方推荐。 <a href="./" onclick="location.reload();return false">重试</a>';
       }, {once:true});
     }, true);
   </script>
-  <script id="catalog-data" src="./catalog-data.js?v=20261212c" fetchpriority="high" defer></script>
-  <script src="./search.js?v=20261212b" defer></script>
-  <script src="./skill-labels.js?v=20261212b" defer></script>
-  <script src="./skill-card-copy.js?v=20261212c" defer></script>
-  <script src="./discovery.js?v=20261212b" defer></script>
+  <script data-essential id="catalog-data" src="./catalog-data.js?v=20261212e" fetchpriority="high" defer></script>
+  <script data-essential src="./search.js?v=20261212e" fetchpriority="high" defer></script>
+  <script data-essential src="./skill-labels.js?v=20261212e" fetchpriority="high" defer></script>
+  <script data-essential src="./skill-card-copy.js?v=20261212e" fetchpriority="high" defer></script>
+  <script data-essential src="./discovery.js?v=20261212e" fetchpriority="high" defer></script>
   <script src="./workflow-presets.js?v=20261212b" defer></script>
-  <script src="./live-github.js?v=20261212b" defer></script>
-  <script id="scout-app" src="./app.js?v=20261212c" defer></script>
-  <script src="./workflow-audit.js?v=20261212b" defer></script>
-  <script src="./workflows.js?v=20261212b" defer></script>
-  <script src="./ocr.js?v=20261212b" defer></script>
-  <script src="./discovery-particles.js?v=20261212b" defer></script>
+  <script data-essential src="./live-github.js?v=20261212e" fetchpriority="high" defer></script>
+  <script data-essential id="scout-app" src="./app.js?v=20261212e" fetchpriority="high" defer></script>
+  <script src="./workflow-audit.js?v=20261212b" fetchpriority="low" defer></script>
+  <script src="./workflows.js?v=20261212b" fetchpriority="low" defer></script>
+  <script src="./ocr.js?v=20261212b" fetchpriority="low" defer></script>
+  <script src="./discovery-particles.js?v=20261212b" fetchpriority="low" defer></script>
   <style>
     :root {
       --bg: #F4F3EF;
@@ -973,7 +1038,16 @@
     #discovery-backdrop[hidden] { display: none; }
     #discovery-backdrop canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
 
-    .scout-loading { padding: 24px 2px; color: var(--text-secondary); font-size: 14px; }
+    .scout-loading { padding: 14px 0; color: var(--text-secondary); font-size: 13px; }
+    [data-scout-loading] #sidebar-footer, [data-scout-loading] #btn-new-col, [data-scout-loading] #btn-sidebar-toggle { visibility:hidden }
+    [data-scout-loading] #discovery-backdrop { display:block; background:var(--bg-mesh); pointer-events:none }
+    .early-card .card-title { cursor:auto }
+    .early-card .skill-prompt { font-size:12px; line-height:1.6; display:block }
+    .early-card .card-actions { margin-top:auto }
+    #early-picks[hidden],.early-card[hidden],[data-scout-start="workshop"] #early-picks { display:none }
+    #early-picks { min-height:220px }
+    #early-picks .btn:focus-visible { outline:2px solid var(--primary) }
+    [data-boot-failed] .scout-loading { color:var(--text) }
     .scout-loading-workshop { display: none; }
     [data-scout-loading] #filter-toolbar { display: none; }
     [data-scout-loading] #sort-select { display: none; }
@@ -999,7 +1073,8 @@
     .discovery-nav-row .seg-btn { flex-shrink:0; white-space:nowrap; }
     @media (max-width:767px) {
       body[data-searching] #filter-region.is-discovery .discovery-search-shell { min-height:0; padding:8px 0 12px; }
-      body[data-searching] .discovery-hero-title, body[data-searching] #discovery-nav:not(:has(#discovery-manual:not([hidden]),.discovery-search-context)),
+      body[data-searching] .discovery-hero-title, body[data-searching] #discovery-nav:not(:has(#discovery-manual:not([hidden]),.discovery-search-context)) > :not(.discovery-feedback),
+      body[data-searching] #discovery-nav:not(:has(#discovery-manual:not([hidden]),.discovery-search-context,.discovery-feedback)),
       body[data-searching] #github-settings:not([open]) { display:none; }
       body[data-searching] .discovery-filters { margin:0 0 5px; }
       body[data-searching] .page-header { margin:0 0 4px; }
@@ -1039,7 +1114,7 @@
     <!-- Pillar 1: Discover & Radar -->
     <div class="nav-section sidebar-discover">
       <div class="nav-group-head">发现与编排</div>
-      <div class="nav-list" id="nav-discover"></div>
+      <div class="nav-list" id="nav-discover"><a class="nav-item active" href="#explore">发现 Skill</a><a class="nav-item" href="#workshop">工作流工坊</a></div>
     </div>
 
     <!-- Pillar 2: Unified Personal Library + Collections (No more triple redundancy!) -->
@@ -1048,7 +1123,7 @@
         <span>我的 Skill 库</span>
         <button class="mini-link-btn" id="btn-new-col">＋ 新建分组</button>
       </div>
-      <div class="nav-list" id="nav-library"></div>
+      <div class="nav-list" id="nav-library"><a class="nav-item" href="#library">全部收藏与上传</a></div>
     </div>
 
     <div class="sidebar-footer sidebar-tools" id="sidebar-footer">
@@ -1148,9 +1223,92 @@
 
     <section id="content-host">
       <div class="scout-loading" id="scout-loading" role="status">
-        <span class="scout-loading-discovery">正在打开技能目录…</span>
+        <span class="scout-loading-discovery">常用推荐 · 完整目录加载中</span>
         <span class="scout-loading-workshop">正在打开工作流工坊…</span>
       </div>
+      <div id="early-picks" class="grid" aria-label="常用推荐">
+<article class="card early-card" data-words="并行 分工 任务">
+  <div class="card-heading"><h3 class="card-title">并行分派独立任务</h3><span class="skill-original">dispatching-parallel-agents</span></div>
+  <dl class="skill-io"><div><dt>给它</dt><dd>任务清单、限制</dd></div><div><dt>产出</dt><dd>分工表、合并结果</dd></div></dl>
+  <p class="skill-prompt">用 dispatching-parallel-agents，把这三个互不依赖的页面问题分开处理，最后合并发现和修复建议。</p>
+  <div class="card-actions"><button type="button" class="btn btn-secondary btn-xs" data-open-preview>复制给 AI</button><a class="btn btn-ghost btn-xs" href="https://github.com/obra/superpowers/blob/22f0b463e7a5e579904dd6211a520321035526f7/skills/dispatching-parallel-agents/SKILL.md" target="_blank" rel="noopener">GitHub ↗</a></div>
+</article>
+<article class="card early-card" data-words="前端 网页 页面 网站">
+  <div class="card-heading"><h3 class="card-title">把参考图做成网页</h3><span class="skill-original">frontend-design</span></div>
+  <dl class="skill-io"><div><dt>给它</dt><dd>页面需求、参考图</dd></div><div><dt>产出</dt><dd>可运行前端页面</dd></div></dl>
+  <p class="skill-prompt">用 frontend-design，按这份摄影作品集需求做一个手机也能用的首页，排好样张和预约按钮。</p>
+  <div class="card-actions"><button type="button" class="btn btn-secondary btn-xs" data-open-preview>复制给 AI</button><a class="btn btn-ghost btn-xs" href="https://github.com/anthropics/skills/blob/6e83444ffacecd38b93d1be8381967de84a427f6/skills/frontend-design/SKILL.md" target="_blank" rel="noopener">GitHub ↗</a></div>
+</article>
+<article class="card early-card" data-words="写作 改稿 去ai味 润色">
+  <div class="card-heading"><h3 class="card-title">去掉中文稿的AI腔</h3><span class="skill-original">humanizer-zh</span></div>
+  <dl class="skill-io"><div><dt>给它</dt><dd>中文初稿、语气样例</dd></div><div><dt>产出</dt><dd>保留原意的定稿</dd></div></dl>
+  <p class="skill-prompt">用 humanizer-zh，润色这段公众号稿，删掉套话和重复句，保留我的口吻和所有事实。</p>
+  <div class="card-actions"><button type="button" class="btn btn-secondary btn-xs" data-open-preview>复制给 AI</button><a class="btn btn-ghost btn-xs" href="https://github.com/op7418/Humanizer-zh/blob/f4518a8eab97b8bfebc66a89d34320a89bef6930/SKILL.md" target="_blank" rel="noopener">GitHub ↗</a></div>
+</article>
+<article class="card early-card" data-words="ppt 汇报 幻灯片 演示文稿">
+  <div class="card-heading"><h3 class="card-title">把提案做成可编辑PPT</h3><span class="skill-original">ppt-master</span></div>
+  <dl class="skill-io"><div><dt>给它</dt><dd>提案大纲、素材</dd></div><div><dt>产出</dt><dd>可编辑 .pptx</dd></div></dl>
+  <p class="skill-prompt">用 ppt-master，把这份提案做成八页 PPTX，文字、图形和图表都要能继续编辑。</p>
+  <div class="card-actions"><button type="button" class="btn btn-secondary btn-xs" data-open-preview>复制给 AI</button><a class="btn btn-ghost btn-xs" href="https://github.com/hugohe3/ppt-master/blob/bb99adb650d0f99802ca0b2cd41749e5c57f38da/skills/ppt-master/SKILL.md" target="_blank" rel="noopener">GitHub ↗</a></div>
+</article>
+<article class="card early-card" data-words="游戏 玩法 游戏策划">
+  <div class="card-heading"><h3 class="card-title">设计游戏核心玩法</h3><span class="skill-original">game-design</span></div>
+  <dl class="skill-io"><div><dt>给它</dt><dd>游戏点子、目标玩家</dd></div><div><dt>产出</dt><dd>玩法方案与试玩清单</dd></div></dl>
+  <p class="skill-prompt">用 game-design，给一款单手玩的地铁跑酷游戏设计两套玩法，写清操作、失败条件和首轮试玩要测什么。</p>
+  <div class="card-actions"><button type="button" class="btn btn-secondary btn-xs" data-open-preview>复制给 AI</button><a class="btn btn-ghost btn-xs" href="https://github.com/xaviertorgerson/game-dev-skills/blob/main/game-design/SKILL.md" target="_blank" rel="noopener">GitHub ↗</a></div>
+</article>
+<article class="card early-card" data-words="剪辑 口播 字幕 视频">
+  <div class="card-heading"><h3 class="card-title">标出口播可删片段</h3><span class="skill-original">chengfeng-cut</span></div>
+  <dl class="skill-io"><div><dt>给它</dt><dd>口播转录、时间戳</dd></div><div><dt>产出</dt><dd>带时间点的剪辑清单</dd></div></dl>
+  <p class="skill-prompt">用 chengfeng-cut，标出这段口播的口误、重复句和过长停顿，给我一份按时间排列的删减清单。</p>
+  <div class="card-actions"><button type="button" class="btn btn-secondary btn-xs" data-open-preview>复制给 AI</button><a class="btn btn-ghost btn-xs" href="https://github.com/Agentchengfeng/chengfeng-videocut-skills" target="_blank" rel="noopener">GitHub ↗</a></div>
+</article>
+</div>
+      <script>
+        (() => {
+          const root = document.getElementById('early-picks');
+          if (location.hash && location.hash !== '#explore') { root.hidden=true; return; }
+          const search = document.getElementById('search-input');
+          const message = document.querySelector('.scout-loading-discovery');
+          const controller = new AbortController();
+          const on = (el,event,fn) => el.addEventListener(event,fn,{signal:controller.signal});
+          window.finishPreview = () => { controller.abort(); delete window.finishPreview; };
+          const filter = () => {
+            const q = search.value.trim().toLowerCase();
+            let hits=0;
+            for (const card of root.children) {
+              card.hidden = !!q && !(card.textContent + card.dataset.words).toLowerCase().includes(q) &&
+                !card.dataset.words.split(' ').some(word=>word && q.includes(word));
+              if (!card.hidden) hits++;
+            }
+            message.textContent = !q ? '常用推荐 · 完整目录加载中' :
+              (hits ? '先看相关推荐，正在查询完整目录…' : '正在查询完整目录…');
+            document.getElementById('search-clear').classList.toggle('show',!!q);
+          };
+          on(search,'input',filter);
+          on(document.getElementById('btn-discovery-search'),'click',filter);
+          on(document.getElementById('search-clear'),'click',()=>{search.value='';filter();search.focus()});
+          on(document.getElementById('btn-theme'),'click',()=>{
+            const html=document.documentElement;
+            html.dataset.theme=html.dataset.theme==='dark'?'light':'dark';
+            try {localStorage.setItem('skill-scout.theme',html.dataset.theme)} catch {}
+          });
+          on(root,'click',async event=>{
+            const button = event.target.closest('[data-open-preview]');
+            if (!button) return;
+            const card = button.closest('article');
+            const text = card.querySelector('.skill-prompt').textContent + '\n' + card.querySelector('a').href;
+            try {
+              await navigator.clipboard.writeText(text);
+              button.textContent='已复制';
+            } catch {
+              const selection = window.getSelection();
+              selection.selectAllChildren(card.querySelector('.skill-prompt'));
+              button.textContent='请手动复制';
+            }
+          });
+        })();
+      </script>
     </section>
     <section class="github-search-results" id="github-search-results" aria-label="GitHub 联网搜索结果" tabindex="-1" hidden></section>
   </main>

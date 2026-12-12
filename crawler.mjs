@@ -4,7 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { readCatalog } from './scripts/read-catalog.mjs';
-import {acceptanceFor, automaticSlotFor, fallbackAction, nextDueAt, observePublication, recordAttempt, scheduledAttempt} from './collector-ops.mjs';
+import {acceptanceFor, automaticSlotFor, fallbackAction, nextDueAt, observePublication, recordAttempt, replayAction, scheduledAttempt, scheduleForStart} from './collector-ops.mjs';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -788,19 +788,22 @@ async function main() {
   const token = process.env.GITHUB_TOKEN;
   if (!token) throw new Error('GITHUB_TOKEN is required for a scheduled run');
   const [catalog,state,old] = await Promise.all([readCatalog(values.catalog),readJson(values.state,{}),readJson(values.output,null)]);
-  const now=Date.now(), schedule=process.env.RADAR_SCHEDULE || '';
-  const attempt = scheduledAttempt({ now, event, schedule, createdAt:Date.parse(process.env.RADAR_RUN_CREATED_AT || ''),
-    externalSlot:process.env.RADAR_EXTERNAL_SLOT });
-  if (event === 'schedule' && !attempt) console.warn('::warning::Could not assign this scheduled run to a sampling slot.');
-  if (event === 'workflow_dispatch' && process.env.RADAR_EXTERNAL_SLOT && !attempt) throw new Error('Invalid independent scheduler slot');
   const live = await readLiveSnapshot(publicUrl);
-  const currentOps = observePublication(state.ops?.schema === 2 ? state.ops : {schema:2},live?.snapshotId,Date.now());
-  const action = fallbackAction(attempt,now,old,currentOps,live);
+  const now=Date.now(), schedule=process.env.RADAR_SCHEDULE || '';
+  const currentOps = observePublication(state.ops?.schema === 2 ? state.ops : {schema:2},live?.snapshotId,now);
+  const replay = event === 'workflow_dispatch' && process.env.RADAR_REPLAY_SNAPSHOT;
+  const original = scheduledAttempt({ now, event, schedule, createdAt:Date.parse(process.env.RADAR_RUN_CREATED_AT || ''),
+    externalSlot:process.env.RADAR_EXTERNAL_SLOT });
+  if (event === 'workflow_dispatch' && process.env.RADAR_EXTERNAL_SLOT && (!original || replay)) throw new Error('Invalid independent scheduler slot');
+  const attempt = event === 'schedule' ? scheduleForStart(original,now,old,currentOps,live) : original;
+  if (attempt?.delayedFrom !== undefined) console.log('Delayed schedule. Checking current slot ' + new Date(attempt.slot).toISOString());
+  const action = replay ? replayAction(replay,now,old,currentOps,live) : fallbackAction(attempt,now,old,currentOps,live);
   if (action !== 'sample') {
     const nextId = action === 'publish' ? old.snapshotId : '';
     if (action === 'publish') console.log('Republishing saved snapshot ' + nextId);
     else if (action === 'expired') console.warn('::warning::Original sampling slot expired before the task started.');
-    else console.log('Pages already serves this automatic slot.');
+    else if (action === 'skip') console.log('Pages already serves this automatic slot.');
+    else console.warn('::warning::Skipped snapshot replay: ' + action);
     if (JSON.stringify(state.ops) !== JSON.stringify(currentOps)) await atomicJson(values.state,{...state,ops:currentOps});
     await workflowOutput(nextId);
     return;
@@ -826,6 +829,12 @@ async function main() {
   output.nextDueAt=nextDueAt(now);
   output.coverage.lastFullVerifiedAt=ops.lastFullVerifiedAt ? new Date(ops.lastFullVerifiedAt).toISOString():null;
   output.coverage.scheduledAcceptance=acceptanceFor(ops,now);
+  const previousGaps = old?.coverage?.scheduledAcceptance?.missing || [];
+  for (const gap of output.coverage.scheduledAcceptance.missing) {
+    if (!previousGaps.some(oldGap=>oldGap.slot === gap.slot)) {
+      console.warn('::warning title=采集时段缺口::' + gap.slot + ' UTC ' + gap.reason);
+    }
+  }
   await atomicJson(values.output,output);
   await workflowOutput(snapshotId);
   console.log(JSON.stringify({ status:output.status, cards:output.items.length, sampledAt:output.sampledAt, ...output.coverage }));

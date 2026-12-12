@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const source = readFileSync(new URL('../.github/workflows/publish.yml', import.meta.url), 'utf8');
-const [collect,deploy] = source.split(/^  deploy:$/m);
+const [collect,deploy,recover] = source.split(/^  (?:deploy|recover):$/m);
 const steps = deploy.split(/^      - /m).slice(1);
 const step = id => steps.find(block=>block.includes('\n        id: '+id+'\n'));
 const shell = block => block.split('        run: |\n')[1].replace(/^          /gm,'');
@@ -69,5 +69,33 @@ test('alerts distinguish collection, deployment, readback and persistence failur
     const result=spawnSync('/bin/bash',['-eu','-c',script],{encoding:'utf8',env:{PATH:'/nonexistent'}});
     assert.equal(result.status,0,result.stderr);
     assert.ok(result.stdout.includes('::error title='+title+'::'),id);
+  }
+});
+
+test('only a failed automatic deployment can schedule a publish-only recovery, once', () => {
+  assert.doesNotMatch(collect+deploy,/actions: write/);
+  assert.match(recover,/actions: write/);
+  assert.doesNotMatch(recover,/checkout|contents: write|GITHUB_TOKEN:/);
+  assert.match(recover,/github\.event_name == 'schedule'.*github\.event_name == 'workflow_dispatch' && inputs\.external_slot != ''/);
+  assert.match(recover,/inputs\.replay_snapshot == ''/);
+  assert.match(recover,/needs\.deploy\.result == 'failure'/);
+  function run(overrides) {
+    const mocks = `
+      sleep() { [[ $1 == 60 ]]; }
+      gh() {
+        if [[ $* == "api repos/owner/scout/commits/main --jq .sha" ]]; then echo "$REMOTE"; return; fi
+        echo "dispatch $*"
+      }
+    `;
+    return spawnSync('/bin/bash',['-eu','-c',mocks+shell(recover)],{
+      encoding:'utf8',env:{PATH:'/nonexistent',GITHUB_REPOSITORY:'owner/scout',GITHUB_STEP_SUMMARY:'/dev/null',
+        REMOTE:'abc',RELEASE_SHA:'abc',SNAPSHOT_ID:'88-1-123456789',...overrides}
+    });
+  }
+  const ok = run({});
+  assert.equal(ok.status,0,ok.stderr);
+  assert.equal(ok.stdout.trim(),'dispatch api --method POST repos/owner/scout/actions/workflows/publish.yml/dispatches -f ref=main -f inputs[replay_snapshot]=88-1-123456789');
+  for (const overrides of [{SNAPSHOT_ID:'not-tracked'},{REMOTE:'def'},{RELEASE_SHA:''}]) {
+    assert.doesNotMatch(run(overrides).stdout,/dispatch/);
   }
 });

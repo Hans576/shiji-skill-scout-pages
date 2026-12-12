@@ -54,22 +54,41 @@ function validate(id, entry) {
 }
 
 const [command, input, flag] = process.argv.slice(2);
+function prepareRadar() {
+  // Only execute the local client code. Untrusted repository text is data, never code.
+  const {suggestCopy} = vm.runInNewContext(readFileSync(new URL('live-github.js',site),'utf8') + '\nScoutLiveGithub;');
+  const counts = {authored:0,scenario:0,fields:0,trial:0,missing:0};
+  for (const row of radar.items) {
+    const authored = enrichedSkillCards[row.id];
+    const copy = authored?.prompt ? {...authored,method:'authored'} : suggestCopy(row);
+    if (!copy || !isSpecificSkillPrompt(copy.prompt)) { counts.missing++; continue; }
+    row.titleZh=copy.title;
+    row.usageTip=copy.prompt;
+    row.copyMethod=copy.method;
+    row.cardInput=copy.input;
+    row.cardOutput=copy.output;
+    counts[copy.method]++;
+  }
+  console.log('Radar copy',JSON.stringify(counts));
+  writeFileSync(new URL('data/radar.json',site),JSON.stringify(radar)+'\n');
+}
 if (!command || command === '--report') {
   const missing = catalog.filter(skill=>!Object.hasOwn(enrichedSkillCards,skill.id));
   if (process.argv.includes('--json')) {
     console.log(JSON.stringify(missing.map(({id,name,sourceUrl,titleZh,summaryClean,usageTip})=>
       ({id,name,sourceUrl,titleZh,summaryClean,usageTip})), null, 2));
   } else console.log(`${catalog.length-missing.length}/${catalog.length} catalog Skill cards have reviewed copy.`);
+} else if (command === '--publish-radar') {
+  prepareRadar();
 } else if (command === '--radar') {
   // Check the sampled file IDs before publication, even when the main catalog has a similar name.
   // Never send external titles or file content to the Actions log as workflow commands.
-  const missing = radar.items.filter(skill => {
-    const copy = enrichedSkillCards[skill.id];
-    return !copy?.title || !isSpecificSkillPrompt(copy.prompt) || inferSkillProfile(skill,copy).estimated;
-  });
+  const missing = radar.items.filter(skill => !skill.cardInput || !skill.cardOutput ||
+    !isSpecificSkillPrompt(skill.usageTip) || !skill.titleZh || skill.copyMethod === 'trial');
+  const auto = radar.items.filter(item=>['fields','scenario'].includes(item.copyMethod)).length;
   const total = radar.items.length;
   const ids = missing.map(s=>s.id).filter(id=>/^gh-radar-[a-f0-9]+$/.test(id));
-  const status = '云端榜单已核对中文标题、输入、产出和示例 ' + (total-missing.length) + '/' + total;
+  const status = '榜单具体用法 ' + (total-missing.length) + '/' + total + '，含自动示例 ' + auto + ' 项';
   console.log(status);
   const detail = missing.length ? '待核对 ' + missing.length + ' 项 ' + ids.join(' ') : '';
   if (detail) console.log(process.env.GITHUB_ACTIONS ? '::warning title=新卡片待补说明::' + detail : detail);
@@ -98,7 +117,7 @@ if (!command || command === '--report') {
   }
   writeEntries([...merged]);
 } else {
-  throw new Error('Usage: node scripts/enrich-card-copy.mjs --report [--json] | --radar | --check | --infer | --tag | --import copy.json [--replace]');
+  throw new Error('Usage: node scripts/enrich-card-copy.mjs --report [--json] | --publish-radar | --radar | --check | --infer | --tag | --import copy.json [--replace]');
 }
 
 

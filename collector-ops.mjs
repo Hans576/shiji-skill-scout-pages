@@ -45,6 +45,28 @@ export function fallbackAction(attempt, now, saved, ops, live) {
   return slot === expectedSlot(now) ? 'sample' : 'expired';
 }
 
+// GitHub may create the run long after its nominal minute. First honour a
+// recoverable snapshot from that minute. Otherwise check the *current* slot
+// under the same lock; never assign a new measurement to a past time.
+export function scheduleForStart(attempt, now, saved, ops, live) {
+  const slot = expectedSlot(now);
+  if (attempt && (attempt.slot === slot || attempt.source === 'external' ||
+      fallbackAction(attempt,now,saved,ops,live) === 'publish')) return attempt;
+  return {slot, source:'catchup', delayedFrom:attempt?.slot ?? null};
+}
+
+// A recovery run is publish-only. It cannot resample, roll back to a saved
+// revision, replay an unrelated manual release or exceed the 90-minute window.
+export function replayAction(snapshotId, now, saved, ops, live) {
+  if (snapshotId !== saved?.snapshotId || !snapshotId) return 'superseded';
+  const entry = ops.history.find(row=>row.snapshotId === snapshotId);
+  if (!entry || entry.slot !== expectedSlot(entry.at) || entry.at > now ||
+      Date.parse(saved.sampledAt) !== entry.at) return 'untracked';
+  if (live?.snapshotId === snapshotId) return 'skip';
+  if (live && live.sampledAt >= entry.at) return 'superseded';
+  return fallbackAction(entry,now,saved,ops,live);
+}
+
 export function automaticSlotFor(ops, snapshotId, {fresh, attempt, now}) {
   if (!fresh) return null;
   const slot = expectedSlot(now);
@@ -59,6 +81,7 @@ export function recordAttempt(ops, {now, attempt, runId, status, sampled, retryP
   const newData = status !== 'stale' && sampled > 0 && hadPublishedData && snapshotId;
   const onTime = attempt?.slot === currentSlot;
   if (onTime && newData) history.push({slot:attempt.slot, source:attempt.source, at:now,
+    ...(attempt.delayedFrom !== undefined ? {delayedFrom:attempt.delayedFrom} : {}),
     runId:String(runId || ''), snapshotId, status, recovered:recovered || 0});
   const firstDueAt = ops.firstDueAt ?? (onTime ? currentSlot : currentSlot + PERIOD);
   return {
@@ -74,16 +97,23 @@ export function acceptanceFor(ops, now) {
   const start = Math.max(lastSlot - WINDOW + PERIOD, ops.firstDueAt ?? lastSlot + PERIOD);
   const expected = Math.max(0, Math.floor((lastSlot - start) / PERIOD) + 1);
   const accepted = new Map();
-  const ordered = [...ops.history].filter(x=>x.slot >= start && x.slot <= lastSlot &&
+  const ordered = [...ops.history].filter(x=>x.slot >= start && x.slot <= lastSlot && expectedSlot(x.at) === x.slot &&
     x.publishedAt >= x.at && x.publishedAt <= x.slot + PUBLISH_GRACE).sort((a,b)=>a.publishedAt-b.publishedAt);
   for (const entry of ordered) if (!accepted.has(entry.slot)) accepted.set(entry.slot,entry);
   const rows = [...accepted.values()].sort((a,b)=>a.slot-b.slot);
   const iso = n=>n ? new Date(n).toISOString() : null;
+  const missing = [];
+  for (let slot=start;slot<=lastSlot;slot+=PERIOD) {
+    if (accepted.has(slot)) continue;
+    const row = ops.history.find(x=>x.slot === slot && expectedSlot(x.at) === slot);
+    missing.push({slot:iso(slot),reason:!row ? 'no_sample' : row.publishedAt ? 'late' : 'no_readback',
+      ...(row ? {runId:row.runId} : {})});
+  }
   const scheduledSlots = rows.filter(x=>x.source==='scheduled').length;
   const recoveredSlots = rows.filter(x=>x.source==='catchup').length;
   const publicationPassed = expected === WINDOW / PERIOD && rows.length === expected;
   return { windowHours:48, spanHours:expected / 2, expectedClosedSlots:expected, observedSlots:rows.length,
-    missedSlots:expected-rows.length, scheduledSlots, recoveredSlots, externalSlots:rows.filter(x=>x.source==='external').length,
+    missedSlots:missing.length, missing, scheduledSlots, recoveredSlots, externalSlots:rows.filter(x=>x.source==='external').length,
     partialSlots:rows.filter(x=>x.status==='partial').length,
     retryRecoverySlots:rows.filter(x=>x.recovered>0).length,
     firstSampleAt:iso(rows.at(0)?.at), lastSampleAt:iso(rows.at(-1)?.at),

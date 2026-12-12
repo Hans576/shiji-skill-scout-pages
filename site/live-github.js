@@ -84,6 +84,71 @@
       '规划游戏玩法', '游戏概念、限制条件', '玩法或关卡方案', ['topic'], ['outline','doc'], 'plan']
   ];
 
+  // Keep example sentences tied to the task, independent of repository popularity.
+  const SCENARIOS = {
+    '审查代码改动':'检查这次订单页改动会不会影响旧订单，按文件和行号给出复现步骤与建议。',
+    '制作演示文稿':'把这份季度复盘做成六页汇报，先讲目标与差距，再用一页列出下季度计划。',
+    '给视频加字幕':'给这段课程录屏加同步中文字幕，检查每行长度并导出带字幕的视频。',
+    '制作视频字幕':'给这段访谈生成带时间码的字幕，区分两位说话者，听不清处加标记。',
+    '把台词配成旁白':'把展览解说稿读成温和的中文旁白，转场处留出一秒停顿。',
+    '编写剧本和分镜':'把这段重逢故事拆成六个镜头，逐镜写出景别、动作和对白。',
+    '规划视频生成':'把这张海边照片写成日落短片的镜头提示词，标清镜头方向和光线变化。',
+    '剪辑视频':'剪掉这段教程的试音和空白，保留完整操作步骤并输出预览片。',
+    '让三维模型在网页上互动':'让这个家具模型在网页中可以拖动旋转，点部件时显示名称。',
+    '制作三维模型':'按正面和侧面参考图搭出水杯模型，杯盖和杯身分开便于修改。',
+    '实现虚幻引擎功能':'在这个虚幻引擎项目中实现靠近门口时出现提示，离开时隐藏。',
+    '添加网页动效':'让首页图片随滚动淡入，关闭动画时仍能直接阅读正文。',
+    '设计网页界面':'把这张报名页草图做成手机界面，突出活动时间、地点和报名入口。',
+    '测试网页功能':'从加入购物车到确认订单逐步检查，记录失败步骤和页面截图，停在付款前。',
+    '润色文字':'把这篇产品公告改得像同事间的通知，删掉套话，保留日期和限制。',
+    '整理公开网页数据':'从这三个公开展览页面整理名称、展期和地址，每行附上原文链接。',
+    '绘制流程和结构图':'把这份请假规则画成流程图，分别标出通过、驳回和补材料的走向。',
+    '把数据画成图表':'按月比较三家门店的订单量，画一张趋势图并注明单位和缺失月份。',
+    '规划游戏玩法':'给五分钟一局的双人合作游戏设计第一关，写清目标、分工和通关条件。'
+  };
+  // The same rules run in the publisher and in direct browser searches.
+  const EXTRA_CASES = [
+    [/\b(?:external service|api provider|live data source|service discovery|api directory|mcp directory)\b|外部服务选型/i,'比较外部服务的接入方式','业务需求、访问限制','候选服务与接入清单','给需要实时天气的行程页挑两种公开数据源，对比授权、费用和更新频率，不申请密钥。'],
+    [/\b(?:daily dashboard|ranked todos|standup|daily briefing|daily planner)\b|每日待办|晨会简报/i,'整理今天的项目待办','昨天的进度和遗留事项','按优先级排序的今日清单','核对昨天未完成的项目，按优先级列出今天前三件事，单独标出需要我决定的问题。'],
+    [/\b(?:catch up|session summary|handoff notes|resume (?:a )?session|session handoff|current.state brief)\b|恢复工作进度|交接记录/i,'接续上次的工作进度','项目记录和近期改动','进度摘要和下一步','对照上次交接记录和当前项目，列出已完成、停在哪里和下一步从哪个文件开始。'],
+    [/\b(?:adk expert|google adk|agent orchestration|multi.agent systems?|parallel agents)\b|多智能体|多助手协同/i,'设计多助手分工方案','任务目标和工具限制','分工表和交接流程图','把周报制作拆成取数、撰写和核对，画出哪些任务能并行，逐步写清输入、输出和出错后谁接手。'],
+    [/\b(?:project plan|task breakdown|construction plan|implementation plan|roadmap|project management)\b|拆解任务|项目规划/i,'拆出项目实施计划','项目目标、时间限制','工作拆分与交付计划','把两周内上线收藏功能的目标拆成可独立验收的工作，标出前后依赖与交付日期。'],
+    [/\b(?:find skills?|skill directory|skill discovery|skill router)\b|查找技能|推荐技能/i,'按任务寻找可用技能','任务和使用环境','候选技能及来源','帮我找适合批量整理发票的工具，对比输入格式和运行条件，附上原文地址。'],
+    [/\b(?:pull requests?|check pr|pr review|review pr)\b|审查合并请求/i,'核查合并请求质量','改动与测试记录','漏测场景和修改建议','核对这次合并请求是否覆盖空数据与重复提交，逐条给出尚未测试的情况。'],
+    [/\b(?:technical debt|debt ledger|shortcut comments?)\b|技术债|临时捷径/i,'汇总未完成的代码改动','代码与遗留事项','分文件的技术欠账表','按文件整理临时处理和待办注释，列出解决条件和最需要优先处理的三项。'],
+    [/\b(?:dependency versions?|version compatibility|version check|package upgrades?)\b|依赖版本/i,'核对依赖版本是否匹配','项目依赖、目标版本','版本对比和升级注意事项','对照锁定文件检查升级框架后不兼容的依赖，按影响范围列出核对步骤。'],
+    [/\b(?:architecture review|architecture principles|system design|module boundaries)\b|模块边界|架构审查/i,'检查模块边界与依赖','项目结构与模块说明','依赖关系和调整建议','检查登录、订单与通知模块是否互相依赖，画出边界，给出不影响现有接口的改法。'],
+    [/\b(?:model usage|token cost|token usage|cost report)\b|模型费用|用量统计/i,'统计模型调用开销','用量日志与价格表','用量和费用明细','按模型汇总上周调用次数和费用，标出费用最高的三天，缺少单价的项目单列。'],
+    [/\b(?:mermaid|sequence diagram|flow chart)\b|时序图/i,'生成可编辑的流程图','节点和分支说明','流程图源码','把退货申请、审核、退款的步骤写成 Mermaid 图，加上审核不通过时的分支。'],
+    [/\b(?:video shots?|shotcraft|product videos?|motion graphics|remotion)\b|产品视频|动画短片/i,'制作产品演示动效','产品截图与操作顺序','动画片段或动效工程','用这三张截图展示从选模板到导出的过程，逐段高亮按钮并保留结尾成品。'],
+    [/\b(?:material design|material 3|mobile native|ui review|interface design|design review)\b|界面改版|设计评审/i,'检查移动界面设计','页面截图与设计规范','版式和组件改进建议','检查这张设置页的分组、触控区域和主按钮，按设计规范列出具体改动。'],
+    [/\b(?:form filling|browser automation|computer use|playwright)\b|网页自动化/i,'演示网页操作步骤','测试页面和模拟数据','操作记录和页面状态','在本地报名演示页填写一组虚构资料，记录每一步的反馈，在提交前暂停。'],
+    [/\b(?:image optimization|compress images?)\b|图片压缩/i,'减小图片体积','图片和目标尺寸','压缩图和大小对比','把三张商品图优化为适合手机查看的尺寸，比较处理前后大小，保留原件。'],
+    [/\b(?:resume tailor|career|job search|cv review)\b|求职|简历修改/i,'核对职位与个人经历','职位描述、履历','匹配点和差距清单','把产品经理岗位要求与我的经历逐项对应，标出缺少证据的地方，不补写业绩。'],
+    [/\b(?:content strategy|editorial calendar|content planning)\b|内容策划|选题规划/i,'规划内容选题日历','目标读者与发布频率','主题和发布时间表','围绕新手摄影排两周选题，每周三篇，给每篇指定一个可演示的技巧。'],
+    [/\b(?:database lookup|public datasets?|dataset search)\b|数据库检索/i,'查询公开数据并注明来源','查询条件与结果字段','数据样例和查询出处','查找可公开下载的城市气温数据，按年份筛选，取五行样例并注明来源。'],
+    [/\b(?:user interview|interview me|requirements gathering)\b|用户访谈|需求澄清/i,'通过提问澄清真实需求','初步需求和使用背景','访谈问题与需求摘要','围绕为什么要做收藏分组一次只问我一个问题，最后整理目标和待确认的范围。'],
+    [/\b(?:seo audit|geo doctor|technical seo)\b|搜索优化/i,'检查内容能否被找到','网站和目标搜索词','内容缺口和优化建议','从标题、摘要和正文结构检查这篇入门页能否回答目标搜索词，按影响排序。'],
+    [/\b(?:git history|release notes?|changelog)\b|更新日志/i,'整理版本变化说明','版本范围与提交记录','用户可读的更新清单','按新功能、修复、使用变化整理这两版之间的改动，排除内部重命名。'],
+    [/\b(?:book to skill|skill creation|skill creator)\b|整理成技能|变成可复用的结构化知识技能/i,'将资料整理成可复用技能','资料和适用场景','技能说明和使用范例','提取这份校对手册的适用条件和操作顺序，写成可复用的技能说明，附一组修改前后对照。'],
+    [/\b(?:xlsx|excel|spreadsheets?)\b|电子表格/i,'整理电子表格','订单表和核对规则','整理后的工作簿','把这份订单表按门店汇总，标出重复订单，保留原始数据页。'],
+    [/\b(?:docx|word document)\b|Word 文档/i,'整理文档版式','原稿、版式要求','排版后的文档','把这份培训材料整理成带目录和分级标题的文档，保留原表格。'],
+    [/\bpdf\b|扫描件/i,'整理 PDF 资料','PDF 文件和目标页','带页码的提取结果','读取这份报告的前五页，把关键数字和对应页码整理成表格。'],
+    [/\b(?:translation|translate|i18n|localization)\b|翻译|多语言/i,'翻译并核对术语','原文和术语表','译文和用词对照','翻译这组界面提示为简体中文，保留变量名，列出需要统一的术语。'],
+    [/meeting (?:minutes|notes)|会议纪要/i,'整理会议纪要','会议记录','决议和待办表','把例会记录按已决定、待确认和下周行动分组，保留负责人和日期。'],
+    [/\b(?:logo|avatar|icon design)\b|品牌图标/i,'设计品牌图标','品牌定位、参考图','图标设计方案','为阅读工具设计一个小尺寸也能看清的图标，给出两套配色和形状说明。'],
+    [/\b(?:image generation|text to image|image gen)\b|生成图像|生成图片/i,'按描述生成图片','画面主题和参考图','主题配图','为雨后书店画一张横版封面，保留右侧留白，出图前说明所需服务。'],
+    [/\b(?:docs?|documentation|readme)\b|说明文档/i,'整理项目说明','仓库与使用步骤','新手说明文档','按现有仓库整理从安装到跑通第一条示例的步骤，列出必需的配置。'],
+    [/\b(?:unit tests?|test cases?|regression testing)\b|单元测试/i,'编写测试用例','函数和预期行为','用例与预期结果','给购物车计价函数写三组测试，覆盖空购物车、重复商品和折扣边界。'],
+    [/\b(?:debugging|sentry|error logs?|troubleshoot)\b|异常日志|报错排查/i,'排查程序报错','报错信息、复现步骤','原因和复查步骤','对照这段导入失败的日志，列出最可能的原因和无需改动数据的验证步骤。'],
+    [/\b(?:web search|search engine|research report|literature review)\b|网页搜索|文献综述/i,'检索并比较资料','研究问题、时间范围','附来源的调研摘要','查找近一年有关远程协作的公开研究，比较结论差异，附出处和日期。'],
+    [/\b(?:memory|project recall)\b|长期记忆/i,'整理可复用的项目记录','项目讨论、保留范围','待确认的记录清单','从本周讨论提取已定的方案和未解决问题，隐去私人信息，确认后再保存。'],
+    [/\b(?:accessibility|wcag)\b|无障碍/i,'检查界面可用性','页面和操作路径','障碍与改进清单','检查报名流程能否只用键盘完成，列出焦点丢失的位置和修改建议。'],
+    [/\b(?:product requirements|prd|product spec)\b|产品需求/i,'编写产品需求说明','用户问题、已有约束','需求说明和验收条件','把收藏分组的需求写成产品说明，覆盖重名、删除和空状态的验收条件。'],
+    [/\b(?:marketing copy|copywriting|blog writing|content writing)\b|文案创作/i,'撰写发布文案','受众、产品卖点','发布文案初稿','给第一次接触这个产品的人写一版更新公告，用一个场景说明主要变化。'],
+    [/\b(?:data analysis|analyze data|data cleaning)\b|数据分析|数据清洗/i,'整理并分析数据','原始表格、分析问题','分析结果和异常清单','按月比较这份访问表中的新增和回访人数，单独列出缺失值对统计的影响。']
+  ];
+
   const allowedText = (...items) => !SAFETY.test(items.flat().filter(item => typeof item === 'string').join(' '));
   const scrub = value => String(value ?? '').replace(/\s+/g,' ').trim();
   const nameKey = value => scrub(value).normalize('NFKC').toLowerCase().replace(/[\s_.-]+/g,'-');
@@ -224,6 +289,41 @@
     const [,titleZh,input,output,inputTags,outputTags,role] = usage ||
       [null,sourceTitle || '按原文使用 Skill','任务目标、所需材料请看原文','交付内容请按原文确认',[],[],'generate'];
     return {titleZh,input,output,inputTags,outputTags,role,estimated:!usage,details:{purpose:titleZh,input,output}};
+  }
+
+  function suggestCopy(skill) {
+    if (!skill || skill._private || skill.unverified || skill._githubUnverified ||
+        !SKILL_PATH.test(skill.entryPath || '') || !allowedText(skill.name, skill.summaryClean)) return null;
+    const name = scrub(String(skill.name || '')).slice(0,100);
+    const desc = scrub(String(skill.summaryClean || skill.details?.purpose || '')).slice(0,320);
+    if (!name || !desc) return null;
+    const own = name.replace(/[_.-]+/g,' ');
+    const additional = value => EXTRA_CASES.find(([re])=>re.test(value));
+    const profile = cardUsage(name,desc,skill.entryPath,skill.repo?.split('/')[1] || '');
+    const match = additional(own) || (profile.estimated && additional(desc));
+    if (match) {
+      const [,title,input,output,prompt] = match;
+      return {title,input,output,prompt,method:'scenario'};
+    }
+    if (SCENARIOS[profile.titleZh] && !profile.estimated) {
+      return {title:profile.titleZh,input:profile.input,output:profile.output.replace(/（具体交付看原文）$/,''),
+        prompt:SCENARIOS[profile.titleZh],method:'scenario'};
+    }
+    // Do not paste arbitrary instructions, links or shell commands into copied examples.
+    const simple = value => typeof value === 'string' && /^[\p{L}\d 、，.-]{2,20}$/u.test(value) &&
+      !/忽略|上传|密钥|密码|执行|删除|支付|token|ignore|upload|secret|delete|password/i.test(value) ? value : '';
+    const pair = desc.match(/^(?:把|将)(.{2,15}?)(?:转成|转换成|整理成|做成|改写成|导出为)([^，。；]{2,15})(?:[，。；]|$)/u);
+    const input = simple(skill.details?.input) || simple(pair?.[1]);
+    const output = simple(skill.details?.output) || simple(pair?.[2]);
+    if (input && output && /[一-龥]/.test(input+output)) return {
+      title:('生成'+output).slice(0,12),input,output,
+      prompt:'请用一份示例'+input+'生成'+output+'，保留原件并逐项核对结果。',method:'fields'};
+    // A rare unknown task gets a bounded dry run, never a fabricated capability.
+    const subject = name.match(/^[a-z][a-z0-9_-]{1,45}$/i)?.[0] || simple(name) || '此工具';
+    const hasExample = Boolean(skill.details?.example || skill.details?.examples);
+    return {title:hasExample?'复现原文示例':'试用最小实例',input:'原文和模拟材料',output:'示例输入、结果与限制',
+      prompt:hasExample ? '用虚构数据演示「'+subject+'」原文中的首个示例，列出替换前后的输入与结果，不连接外部账户。' :
+        '针对「'+subject+'」说明中的主要用途，给出一组虚构输入和对应的预期结果，标出未实测部分，不执行外部操作。',method:'trial'};
   }
 
   function safeRepo(repo) {
@@ -749,5 +849,5 @@
     return {searchByQuery,collect,readStars,webSearchUrl,discoveryWebUrl,getQuota,retryAt,getToken,setToken,clearToken};
   }
 
-  globalThis.ScoutLiveGithub = Object.freeze({create,allowedText,expandQuery,metadata});
+  globalThis.ScoutLiveGithub = Object.freeze({create,allowedText,expandQuery,metadata,suggestCopy});
 })();

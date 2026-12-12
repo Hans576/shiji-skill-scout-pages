@@ -387,20 +387,42 @@ function scheduleRadarRefresh() {
   if (!canReadRadar || !radarIsDue()) return;
   automaticRadarTimer = setTimeout(() => {
     if (radarIsDue()) fetchLiveGithubRadar(true);
-  }, ui.radarTab === 'all' ? 1400 : 0);
+  }, ui.radarTab === 'all' && radarSnapshot ? 450 : 0);
+}
+
+// Pages caches and transient connection failures are independent of the sampler.
+async function readLatestRadar(url,previous) {
+  const fetchWithDeadline = async source => {
+    const controller = new AbortController();
+    const timer = setTimeout(()=>controller.abort(),8000);
+    try {
+      const result = await fetch(source,{cache:'no-cache',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
+      if (!result.ok) throw new Error('榜单读取失败');
+      const data = await result.json();
+      const time = usableSample(data?.sampledAt);
+      if (!time || !Array.isArray(data?.items) || !data.items.length || !data.items.some(item=>
+          item && typeof item.sourceUrl==='string' && /^https:\/\/github\.com\//i.test(item.sourceUrl) &&
+          /SKILL\.md$/i.test(item.sourceUrl) && Number.isSafeInteger(item.stars))) throw new Error('榜单不完整');
+      return data;
+    } finally { clearTimeout(timer); }
+  };
+  const pages = await fetchWithDeadline(url).catch(()=>null);
+  const sampled = usableSample(pages?.sampledAt);
+  if (pages && Date.now()-sampled < RADAR_STALE_MS && sampled >= usableSample(previous?.sampledAt)) return pages;
+  const mirror = await fetchWithDeadline('https://raw.githubusercontent.com/Hans576/shiji-skill-scout-pages/main/site/data/radar.json').catch(()=>null);
+  if (mirror && (!pages || usableSample(mirror.sampledAt)>sampled)) return mirror;
+  if (pages) return pages;
+  throw new Error('暂时没能读取云端榜单');
 }
 
 async function readRadarSnapshot({refresh = false} = {}) {
   if (radarRead) return radarRead;
   if (!refresh && radarReadCache && Date.now() - radarReadAt < 5 * 60 * 1000) return radarReadCache;
   radarRead = (async () => {
-    const response = await fetch(radarUrl, {cache:'no-cache',credentials:'omit',signal:AbortSignal.timeout(12000)});
-    if (!response.ok) {
-      const throttled = response.status === 429 || response.status === 403;
-      throw new Error(throttled ? '榜单访问目前受限，保留原榜单。' : '共享榜单暂时不可用，保留原榜单。');
+    const data = await readLatestRadar(radarUrl,radarSnapshot);
+    if (radarSnapshot && usableSample(data.sampledAt)<usableSample(radarSnapshot.sampledAt)) {
+      throw new Error('榜单仍在同步');
     }
-    const data = await response.json();
-    if (!Array.isArray(data.items) || !usableSample(data.sampledAt)) throw new Error('共享榜单缺少采样记录，保留原榜单。');
     rememberStars(Object.entries(data.stars || {}).map(([repo,count])=>[repo,count,data.starTimes?.[repo] || data.sampledAt]));
     radarReadCache = data;
     radarReadAt = Date.now();
@@ -504,6 +526,10 @@ function predictSkillMeta(name, desc, url = '') {
   else eco = '个人收录';
 
   const rules = [
+    ['AI自动化与助手','第三方服务连接与自动化',/^agentready-navigator$/],
+    ['AI自动化与助手','任务拆解与项目跟进',/^daily-dashboard$/],
+    ['AI自动化与助手','记忆留存与会话交接',/^catch-up$/],
+    ['AI自动化与助手','多Agent协作与质检',/^adk-expert$/],
     ['AI自动化与助手','Agent配置、连接与运行',/^cli-anything-ccswitch$|coding tool configurations/],
     ['网站与代码开发','程序语言与代码重构',/^deslop-shared-libs$|shared-code extractions/],
     ['产品、商业与增长','需求洞察与PRD文档',/^interview-me$/],
@@ -940,7 +966,8 @@ function sourceForPrompt(skill) {
 
 function renderSkillPrompt(skill) {
   const prompt = skillPromptText(skill);
-  return prompt ? `<p class="skill-prompt" title="${esc(prompt)}"><span class="skill-prompt-copy"><strong><span aria-hidden="true">💬</span> 发给 AI：</strong>${esc(prompt)}</span></p>` : '';
+  const label = skill.suggestedCopy?.method === 'trial' ? '试用示例' : skill.suggestedCopy ? '自动示例' : '发给 AI';
+  return prompt ? `<p class="skill-prompt" title="${esc(prompt)}"><span class="skill-prompt-copy"><strong><span aria-hidden="true">💬</span> ${label}：</strong>${esc(prompt)}</span></p>` : '';
 }
 
 function renderSkillIO(skill) {
@@ -1064,7 +1091,7 @@ function radarStatusMarkup(data, localLast) {
   return [
     sampledAt ? `<span>云端定时榜单更新于 <time datetime="${esc(at)}">${esc(localDate(at))}</time></span>` :
       `<span>${radarRead ? '正在读取云端定时榜单…' : '云端定时榜单暂未读取'}</span>`,
-    late ? '<strong class="radar-stale">更新延迟 · 显示上次结果</strong>' : '',
+    late ? '<strong class="radar-stale">榜单更新延迟</strong>' : '',
     data?.status === 'partial' ? '<strong class="radar-stale">部分来源待核对</strong>' : '',
   ].filter(Boolean).join('');
 }
@@ -1091,6 +1118,7 @@ function normalizeRadarItem(raw, at, growthEnabled) {
   const baseNote = PRIORITY_SKILL_NOTES[raw.id] || PRIORITY_SKILL_NOTES[known?.id];
   const skillNotes = sameSkillRevision(baseNote?.sourceUrl,raw.sourceUrl) ? baseNote : null;
   const reviewed = getSkillCardCopy(known || raw);
+  const generated = reviewed?.prompt ? null : globalThis.ScoutLiveGithub?.suggestCopy?.({...raw,entryPath:path});
   const knownSummary = known?.summaryClean;
   const rawSummary = typeof raw.summaryClean === 'string' ? raw.summaryClean.trim().slice(0,350) : '';
   const delta24h = growthEnabled ? checkedDelta(raw.delta24h,raw.stars) : null;
@@ -1101,9 +1129,10 @@ function normalizeRadarItem(raw, at, growthEnabled) {
     ...known,
     id: known?.id || raw.id,
     name: known?.name || raw.name.trim().slice(0, 150),
-    titleZh: reviewed?.title || (known?.titleZh !== '用途待核实' && known?.titleZh) ||
+    titleZh: reviewed?.title || generated?.title || (known?.titleZh !== '用途待核实' && known?.titleZh) ||
       (typeof raw.titleZh === 'string' ? raw.titleZh.trim().slice(0, 100) : ''),
-    usageTip: reviewed?.prompt ?? prompt,
+    usageTip: reviewed?.prompt || generated?.prompt || prompt,
+    ...(generated && {suggestedCopy:generated}),
     summaryClean: skillNotes?.purpose || (knownSummary && !known?.skillNotes && !knownSummary.includes('待核实') ? knownSummary : '') ||
       rawSummary || '已定位 SKILL.md，详细用途待核实。',
     categoryV2: category,
@@ -1294,7 +1323,7 @@ async function fetchLiveGithubRadar(silent = false) {
     renderNeeded = true;
     if (!silent) toast(ui.radarNotice || '已刷新共享榜单 · ' + verified.size + ' 项');
   } catch (err) {
-    const msg = err instanceof Error && /[\u3400-\u9fff]/.test(err.message) ? err.message : '采集暂时不可用，保留原榜单。';
+    const msg = radarSnapshot ? '暂时没能读取更新，正在显示上一次的榜单。' : '暂时没能读取云端榜单，本地搜索仍可用。';
     renderNeeded ||= ui.radarNotice !== msg;
     ui.radarNotice = msg;
     if (!silent) toast(msg);
@@ -1435,7 +1464,7 @@ function renderDiscoveryNavigation() {
       ${ui.radarTab === 'rising' ? `<label class="switch-label"><input type="checkbox" id="filter-radar-niche" ${ui.radarNiche ? 'checked' : ''}>只看小众（500 星以内）</label>` : ''}
     </div>` : ''}
     <div id="radar-crawl-clock" class="radar-status" role="status">${radarStatusMarkup(radarSnapshot, radarActiveItems()[0]?._radarSampledAt)}</div>
-    ${ui.radarNotice ? `<p class="discovery-feedback" role="status">${esc(ui.radarNotice)}</p>` : ''}
+    ${ui.radarNotice ? `<p class="discovery-feedback" role="status">${esc(ui.radarNotice)} <button type="button" id="btn-radar-retry" class="mini-link-btn">重新读取</button></p>` : ''}
     <section id="discovery-manual" aria-label="手动发现记录" ${ui.radarManualOpen ? '' : 'hidden'}>
       ${ui.radarManualOpen ? `<div class="discovery-manual-status" role="status">
         <strong>本机实时发现 · 候选</strong>
@@ -3057,6 +3086,7 @@ document.addEventListener('click', e => {
     downloadJson({ app:'skill-scout-v5', exportedAt:new Date().toISOString(), ...personalSnapshot(userState) },'拾技-个人库和工作流备份.json');
     toast('已导出完整备份 JSON'); return;
   }
+  if (t.id === 'btn-radar-retry') fetchLiveGithubRadar();
   if (t.id === 'btn-import') document.getElementById('input-import').click();
 });
 
@@ -3342,7 +3372,9 @@ window.addEventListener('focus', scheduleStars);
 try {
   const data = JSON.parse(localStorage.getItem(RADAR_CACHE));
   if (data) applyRadarSnapshot(data);
+  // The timestamp is still validated against the network on every visit.
 } catch { /* A damaged cache never invalidates personal data. */ }
+window.finishPreview?.();
 delete document.documentElement.dataset.scoutLoading;
 delete document.documentElement.dataset.scoutStart;
 if (ui.view === 'explore' && searchInput.value.trim()) applySearchInput();

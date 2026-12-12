@@ -12,6 +12,9 @@ on:
       external_slot:
         description: 'UTC slot from the independent scheduler. Leave blank for a manual run.'
         type: string
+      replay_snapshot:
+        description: 'Recovery only. Republish this automatic snapshot without collecting new data.'
+        type: string
 permissions: {}
 env:
   RADAR_PUBLIC_URL: https://hans576.github.io/shiji-skill-scout-pages/data/radar.json
@@ -54,10 +57,14 @@ jobs:
         env:
           RADAR_SCHEDULE: ${{ github.event.schedule }}
           RADAR_EXTERNAL_SLOT: ${{ inputs.external_slot }}
+          RADAR_REPLAY_SNAPSHOT: ${{ inputs.replay_snapshot }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           mkdir -p data site/data
           node crawler.mjs --catalog site/index.html --state data/radar-state.json --output site/data/radar.json
+      - name: 为新发现的 Skill 生成可复制的用法
+        if: steps.crawl.outputs.publish == 'true'
+        run: node scripts/enrich-card-copy.mjs --publish-radar
       - name: 保存采样基线
         id: save
         run: |
@@ -84,6 +91,11 @@ jobs:
             console.log('- 连续 48 小时公开发布 ' + (h.publicationPassed ? '已核对' : '待核对'));
             console.log('- 连续 48 小时由 GitHub 定时覆盖 ' + (h.githubPassed ? '已核对' : '待核对'));
             console.log('- 已核对发布 ' + h.observedSlots + '/' + h.expectedClosedSlots + '，缺口 ' + h.missedSlots);
+            const reasons = {no_sample:'无当期采样',no_readback:'采样成功，未确认上线',late:'超时才确认上线'};
+            for (const gap of h.missing || []) {
+              const run = /^\d+$/.test(gap.runId) ? ' [查看任务](https://github.com/' + process.env.GITHUB_REPOSITORY + '/actions/runs/' + gap.runId + ')' : '';
+              console.log('  - ' + gap.slot + ' ' + reasons[gap.reason] + run);
+            }
             console.log('- GitHub 主采样 ' + h.scheduledSlots + '，GitHub 补采 ' + h.recoveredSlots + '，独立补采 ' + h.externalSlots);
             console.log('- 采集部分成功 ' + h.partialSlots + '，有失败队列恢复记录的时段 ' + h.retryRecoverySlots);
             console.log('- 待续查仓库 ' + d.coverage.pendingVerification + '，待重试 ' + d.coverage.retryPending);
@@ -202,3 +214,36 @@ jobs:
           elif [ "${{ steps.current.outcome }}" != failure ]; then
             echo "::error title=发布准备失败::请检查代码检出和 Node 环境。"
           fi
+
+  # A separate runner can survive a failed Pages job or a failed readback.
+  # Never loop this dispatch, and never trigger it for a user-initiated push.
+  recover:
+    needs: [collect, deploy]
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.external_slot != '')) &&
+      inputs.replay_snapshot == '' && needs.collect.result == 'success' &&
+      needs.deploy.result == 'failure' && needs.collect.outputs.snapshot_id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: 仅补发尚未确认的自动采样，跳过新版本
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ needs.collect.outputs.source_sha }}
+          SNAPSHOT_ID: ${{ needs.collect.outputs.snapshot_id }}
+        run: |
+          set -euo pipefail
+          [[ "$SNAPSHOT_ID" =~ ^[0-9]+-[0-9]+-[0-9]+$ ]] || exit 1
+          sleep 60
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ -z "$RELEASE_SHA" || "$current" != "$RELEASE_SHA" ]]; then
+            echo "main 已更新，保留新版本。"
+            exit 0
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/publish.yml/dispatches" \
+            -f ref=main -f "inputs[replay_snapshot]=$SNAPSHOT_ID"
+          echo "已安排一次独立回读。若仍未上线，只补发原快照 $SNAPSHOT_ID。" >> "$GITHUB_STEP_SUMMARY"
