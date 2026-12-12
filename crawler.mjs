@@ -19,7 +19,7 @@ const IDENTITY = /^[a-z0-9-]{1,39}\/[a-z0-9_.-]{1,100}$/i;
 const GIT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 const SKILL_PATH = /^(?:(?:\.?(?:[a-z0-9_][a-z0-9_. -]*))\/)*SKILL\.md$/i;
 const SKIP_PATH = /(?:^|\/)(?:node_modules|vendor|test|tests|fixtures|examples|templates|archive|archived|deprecated)(?:\/|$)/i;
-const EXCLUDE_PURPOSE = /\b(?:malware|ransomware|phishing|red teaming|pentest|penetration testing|exploit development|weaponization|shellcode|privilege escalation|vulnerability exploitation|offensive cyber|unauthorized access|pathogens?|bioweapons?|virology|toxin|gene synthesis|viral vector|firearms?|bombmaking|missile guidance|attack drones?)\b|渗透测试|漏洞利用|攻击复现|绕过检测|武器制造|病原体|基因合成/i;
+const EXCLUDE_PURPOSE = /\b(?:certificate.abuse|web[23].recon\b|malware|ransomware|phishing|red teaming|pentest|penetration testing|exploit development|weaponization|shellcode|privilege escalation|vulnerability exploitation|offensive cyber|unauthorized access|pathogens?|bioweapons?|virology|toxin|gene synthesis|viral vector|firearms?|bombmaking|missile guidance|attack drones?)\b|渗透测试|漏洞利用|攻击复现|绕过检测|武器制造|病原体|基因合成/i;
 const LICENSES = new Set(['MIT','Apache-2.0','BSD-2-Clause','BSD-3-Clause','ISC','0BSD','Unlicense','CC0-1.0','CC-BY-4.0','MPL-2.0','GPL-3.0','GPL-3.0-only','AGPL-3.0','AGPL-3.0-only']);
 const QUERIES = [
   ['community-high','topic:agent-skills stars:>=30','stars'],
@@ -588,9 +588,14 @@ function growthRate(card) {
   return (card.growth || 0) / (card.delta24h?.hours || 24);
 }
 
+// Cached entries can outlive a change in recommendation rules.
+function eligibleEntry(entry) {
+  return entry.recognizedLicense && !EXCLUDE_PURPOSE.test([entry.name,entry.path,entry.summary].join(' '));
+}
+
 function recommendationEligible(row, now) {
   return row.checked && now-row.checked <= 10*DAY && now-row.observe <= 3*DAY &&
-    LICENSES.has(row.repo.license) && row.entries?.some(entry=>entry.recognizedLicense);
+    LICENSES.has(row.repo.license) && row.entries?.some(eligibleEntry);
 }
 
 // Spend the existing 80 anchor slots on current high stars and recent breakouts.
@@ -805,7 +810,7 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     // Avoid presenting data for archived/missing projects and label prior samples as such.
     if (!recommendationEligible(row,now)) continue;
     const day1 = growthFor(points,now), days7 = growthFor(points,now,7*DAY);
-    const entry = row.entries?.filter(v=>v.recognizedLicense).sort((a,b)=>priorityEntry(a,b,now))[0];
+    const entry = row.entries?.filter(eligibleEntry).sort((a,b)=>priorityEntry(a,b,now))[0];
     // Confirmed licensing is a recommendation gate. Missing licenses never imply permission.
     if (!entry) continue;
     if (sampled.has(repo.id)) {

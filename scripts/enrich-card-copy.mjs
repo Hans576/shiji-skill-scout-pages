@@ -56,7 +56,21 @@ function validate(id, entry) {
 const [command, input, flag] = process.argv.slice(2);
 function prepareRadar() {
   // Only execute the local client code. Untrusted repository text is data, never code.
-  const {suggestCopy} = vm.runInNewContext(readFileSync(new URL('live-github.js',site),'utf8') + '\nScoutLiveGithub;');
+  const {suggestCopy,allowedText} = vm.runInNewContext(readFileSync(new URL('live-github.js',site),'utf8') + '\nScoutLiveGithub;');
+  // A release can reuse an older sample. Apply the same eligibility check
+  // as the live client without rewriting measurements or discovery times.
+  const visible = radar.items.filter(row=>allowedText(row.name,row.entryPath,row.titleZh,row.summaryClean));
+  if (visible.length !== radar.items.length) {
+    if (!visible.length) throw Error('本轮没有可核对的公开卡片，暂停发布。');
+    if (radar.coverage) {
+      const t=Date.parse(radar.sampledAt);
+      radar.coverage.visibleFirstDiscoveries7d=visible.filter(row=>{
+        const found=Date.parse(row.firstDiscoveredAt);
+        return found<=t && found>t-7*86400000;
+      }).length;
+    }
+    radar.items=visible;
+  }
   const counts = {authored:0,scenario:0,fields:0,trial:0,missing:0};
   for (const row of radar.items) {
     const authored = enrichedSkillCards[row.id];

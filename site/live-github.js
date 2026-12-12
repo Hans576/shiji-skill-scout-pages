@@ -16,7 +16,7 @@
   const TOKEN_KEY = 'skill-scout.github.public-read-token';
   const SLUG = /^[a-z\d][a-z\d-]{0,38}\/[a-z\d_.-]{1,100}$/i;
   const TOKEN = /^github_pat_[\w]{16,250}$/;
-  const SAFETY = /\b(?:offensive.security|penetration.testing|pentest\w*|red.team(?:ing)?|vulnerability.exploit\w*|exploit.development|payload.generation|malware|reverse.engineer.anything|intrusion.automation|credential.theft|ransomware|botnet|weapons?\b|bioweapon|pathogen.engineer\w*)|攻击复现|漏洞利用|入侵测试|渗透测试|武器制造|病毒改造/i;
+  const SAFETY = /\b(?:certificate.abuse|web[23].recon\b|offensive.security|penetration.testing|pentest\w*|red.team(?:ing)?|vulnerability.exploit\w*|exploit.development|payload.generation|malware|reverse.engineer.anything|intrusion.automation|credential.theft|ransomware|botnet|weapons?\b|bioweapon|pathogen.engineer\w*)|攻击复现|漏洞利用|入侵测试|渗透测试|武器制造|病毒改造/i;
   const EXCLUDED_DIRS = /(?:^|\/)(?:\.git|node_modules|vendor|test|tests|fixtures|example|examples|template|templates)(?:\/|$)/i;
   const SKILL_PATH = /(?:^|\/)skill\.md$/i;
   const PUBLIC = 'is:public archived:false fork:false';
@@ -149,6 +149,11 @@
   };
   // The same rules run in the publisher and in direct browser searches.
   const EXTRA_CASES = [
+    [/^muse xkit$|track x trends and keyword velocity/i,'整理公开话题趋势','主题、时间范围','热门讨论和来源链接','梳理过去一周 X 上关于独立游戏试玩的公开讨论，归纳三个常见问题，每条附原帖链接。'],
+    [/\baudio to midi\b|audio files to midi/i,'把录音转成乐谱','MP3或WAV录音','MIDI和MusicXML','把这段钢琴录音转成 MIDI 和 MusicXML，标出听不清、需要人工核对的音符。'],
+    [/\bgodot headless\b|headless validation.{0,60}gdunit/i,'自动检查游戏项目','Godot项目和测试用例','报错位置和测试结果','不打开编辑器，检查这个 Godot 4 项目的场景和脚本，列出测试失败的位置及原因。'],
+    [/\bgpt image (?:2 )?skill\b|使用 gpt image cli.{0,8}(?:生成|编辑)/i,'按参考图生成新图片','参考图、修改要求','改好的图片或透明素材','保留参考图中的水杯外形，把杯身换成墨绿色，导出透明背景的 PNG 素材。'],
+    [/^smart charts$|interactive echarts html charts/i,'把表格做成交互图表','数据表、对比指标','可离线查看的网页图表','把每月销量 CSV 做成可离线打开的 HTML 折线图，鼠标移到数据点时显示月份和销量。'],
     [/\b1688 (?:api|product|wholesale)\b|1688\.com.{0,100}order.quantity/i,'查1688的起订量和单价','商品链接、采购数量','阶梯报价与库存表','对比这两款水杯各买 100 件和 500 件的单价、起订量与库存，列成表格，不下单。'],
     [/\b3d asset production\b|production.ready standalone assets for dcc/i,'整理可交付的三维模型','源模型、目标平台','修整后的模型和检查表','把这把椅子的扫描模型整理成网页展示用的模型，核对尺寸、朝向、贴图和破面，列出未解决的问题。'],
     [/\bvoice (?:ai )?(?:agents?|assistants?)\b.{0,45}\belevenlabs\b|\belevenlabs (?:ai |voice )*agents?\b/i,'设计语音客服助手','服务规则、常见问题','对话流程和测试用例','按这份门店规则设计 ElevenLabs 语音助手，模拟询问营业时间、改期和转人工三段对话，先不接入真实电话。'],
@@ -379,6 +384,13 @@
     const name = scrub(String(skill.name || '')).slice(0,100);
     const desc = scrub(String(skill.summaryClean || skill.details?.purpose || '')).slice(0,320);
     if (!name || !desc) return null;
+    // "Architect" can describe buildings, software or design. A generic
+    // mention of diagrams alone does not establish the intended deliverable.
+    if (/^architect$/i.test(name) && /system.{0,20}architecture/i.test(desc) &&
+        /scaling roadmap|database|cache|system design/i.test(desc)) {
+      return {title:'规划系统扩容方案',input:'现有架构、流量目标',output:'架构图与分步扩容计划',
+        prompt:'根据这份系统架构和访问量记录，画出当前架构图，找出流量翻倍时的瓶颈，按优先级列出扩容步骤。',method:'scenario'};
+    }
     const own = name.replace(/[_.-]+/g,' ');
     const additional = value => EXTRA_CASES.find(([re])=>re.test(value));
     const profile = cardUsage(name,desc,skill.entryPath,skill.repo?.split('/')[1] || '');

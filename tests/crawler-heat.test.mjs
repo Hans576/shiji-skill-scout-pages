@@ -77,6 +77,13 @@ test('a previously recognized license no longer suffices if current metadata can
   assert(!output.items.some(card=>card.repo==='team/r1000'));
 });
 
+test('a stale ineligible path cannot return via a cached verification',async()=>{
+  const state=fixture();
+  state.repositories[5000].entries[0].name='certificate-abuse';
+  const {output}=await run(state);
+  assert(!output.items.some(card=>card.repo==='team/r5000'));
+});
+
 test('the shortlist preserves the fastest 24-hour rates across unequal measurement windows',()=>{
   const rows=Array.from({length:60},(_,i)=>({repo:'team/'+i,stars:2000-i,
     growth:120,delta24h:{hours:28}}));

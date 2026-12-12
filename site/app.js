@@ -488,6 +488,13 @@ function predictSkillMeta(name, desc, url = '') {
   else eco = '个人收录';
 
   const rules = [
+    ['AI漫剧与短视频','音频制作与音乐生成',/^audio-to-midi$/],
+    ['游戏与3D创作','Unity / Godot / 多引擎',/^godot-headless\b/],
+    ['游戏与3D创作','Unreal Engine (UE5)',/^ue-async-threading$/],
+    ['自媒体图文与写作','文章配图、插画与封面',/^gpt-image-(?:2-)?skill$/],
+    ['产品、商业与增长','竞品调研、SEO与营销',/^muse-xkit$/],
+    ['产品、商业与增长','电商选品、店铺与定价',/^1688-api$/],
+    ['网站与代码开发','后端架构、API与MCP',/^architect\b.*(?:system|architecture)/],
     ['AI漫剧与短视频','视频转录与内容提取',/^wechat-article-video-download$/],
     ['游戏与3D创作','网页 2D/3D 游戏开发',/^threejs-aaa-graphics-builder$/],
     ['AI自动化与助手','Agent配置、连接与运行',/^hylo-setup$/],
@@ -1113,6 +1120,7 @@ function updateRadarClock() {
 }
 
 function normalizeRadarItem(raw, at, growthEnabled) {
+  if (globalThis.ScoutLiveGithub?.allowedText(raw?.name,raw?.entryPath,raw?.titleZh,raw?.summaryClean) === false) return null;
   if (!raw || typeof raw.id !== 'string' || !/^[-.a-z\d_:%]{1,300}$/i.test(raw.id) ||
       typeof raw.name !== 'string' || !raw.name.trim()) return null;
   const entry = githubEntry(raw.sourceUrl);
