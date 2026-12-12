@@ -24,23 +24,19 @@
       far: ['#CBD5E1', '#94A3B8'],
       stars: ['#F8FAFC', '#BAE6FD', '#FEF3C7'],
       halos: ['214,228,255', '151,217,255', '249,222,178'],
-      haze: [[73,111,154], [76,64,126]],
-      hazeAlpha: .34,
-      starAlpha: 1,
       tail: ['rgba(125,211,252,0)', 'rgba(125,211,252,0.38)', 'rgba(224,242,254,0.88)', '#FFFFFF'],
       core: '#FFFFFF',
       meteorHalo: '132,219,255',
       trace: .15
     },
     light: {
-      base: ['#F1F5FF', '#FBF8F6', '#F4F3EF'],
-      far: ['#7896BD', '#B3C7E1'],
-      stars: ['#779BCD', '#62A0BD', '#C49A9C'],
-      halos: ['97,138,195', '84,150,188', '192,143,153'],
-      starAlpha: .72,
-      tail: ['rgba(102,151,203,0)', 'rgba(123,165,219,0.32)', 'rgba(118,157,226,0.78)', '#FFFFFF'],
+      base: ['#EEF3FF', '#FAF9FF', '#F7F8FA'],
+      far: ['#fcfdff', '#85aad9'],
+      stars: ['#FFFFFF', '#5184BF', '#FDF2BB'],
+      halos: ['255,254,250', '211,246,255', '255,242,200'],
+      tail: ['rgba(228,243,255,0)', 'rgba(225,248,255,.7)', '#FAFEFF', '#FFFFFF'],
       core: '#FFFFFF',
-      meteorHalo: '87,149,208',
+      meteorHalo: '227,247,255',
       trace: .23
     }
   };
@@ -50,7 +46,6 @@
     {x:.60, y:.44, radius:310, period:23, phase:1.8},
     {x:.28, y:.69, radius:340, period:34, phase:3.4}
   ];
-  const sunHorizon = {wide:{x:.98,radius:.58}, narrow:{x:1.02,radius:.75}};
 
   const depths = [
     {radius:[.45,.85], alpha:[.18,.42], period:[12,20], parallax:2},
@@ -58,17 +53,17 @@
     {radius:[1.6,2.2], alpha:[.62,.9], period:[4.5,8], parallax:9}
   ];
 
-  let sky, base, atmosphere, narrowDaybreak, sunriseGlow, cloudSprites, starHalos, starRays, meteorGlow;
+  let sky, base, dust, compact, sunriseGlow, cloudSprites, starHalos, starRays, meteorGlow;
   let width = 0, height = 0, bounds, titleBounds = [], stars = [];
+  let searchBounds, skyLimit = 0;
   let visible = false, entered = false, staticDirty = true;
-  let frame = 0, prevFrame = 0, time = 0, nextMeteor = .9, companionAt = Infinity;
+  let frame = 0, prevFrame = 0, time = 0, nextMeteor = .84, companionAt = Infinity;
   let firstMeteor = true, lastClick = -Infinity;
   let meteors = [], embers = [];
   let offsetX = 0, offsetY = 0, scrollOffset = 0;
   const pointer = {x:null, y:null};
 
   const rgba = (color, alpha) => 'rgba(' + color + ',' + alpha + ')';
-  const bandCenter = x => .94 - .84*x + .053*Math.sin((x-.32)*tau);
   const bell = (distance, spread) => Math.exp(-((distance/spread)**2));
 
   function grainAt(x,y) {
@@ -84,67 +79,116 @@
     return mix(upper,lower,dy);
   }
 
-  function makeGalacticHaze() {
+  // One shared path for the mist, its dark lanes and the finer stellar dust.
+  // On a phone, lift the arc above the search field.
+  const ridge = (x, compact) => compact
+    ? .63-.59*x+.025*Math.sin(x*7)
+    : .98-1.02*x+.046*Math.sin(7*x-2);
+  const fields = new Map();
+
+  function skyTexture(day, compact) {
+    const key = 2*Number(day)+Number(compact);
+    if (fields.has(key)) return fields.get(key);
     const image = document.createElement('canvas');
-    image.width = 240;
-    image.height = 112;
-    const paint = image.getContext('2d');
-    const texture = paint.createImageData(image.width,image.height);
-    const [blue,violet] = sky.haze;
-    // Cache the textured sky on theme changes; the animation reuses one bitmap.
-    for (let row=0; row<image.height; row++) {
-      const y = row/(image.height-1);
-      for (let column=0; column<image.width; column++) {
-        const x = column/(image.width-1);
-        const coarse = cloudNoise(x*10+8,y*8+5);
-        const fine = cloudNoise(x*29+19,y*21+12);
-        const distance = y-bandCenter(x)+(coarse-.5)*.095;
-        const band = bell(distance,.15+fine*.04);
-        const darkLane = 1-.53*bell(distance+.037+(fine-.5)*.051,.032);
-        const focus = .19+.78*bell(x-.8,.29);
-        const textureAlpha = band*darkLane*focus*(.21+.57*coarse+.22*fine);
-        const tint = clamp(fine*.44 + (1-x)*.56);
-        const pixel = (row*image.width+column)*4;
-        for (let channel=0; channel<3; channel++) {
-          texture.data[pixel+channel] = mix(blue[channel],violet[channel],tint);
+    const w = image.width = compact ? 220 : 480;
+    const h = image.height = 144;
+    const brush = image.getContext('2d');
+    const pixels = brush.createImageData(w,h);
+    const data = pixels.data;
+    // Warp the dust lane before adding finer detail. Keep the most luminous
+    // part in the open sky, fading to quieter blue over the navigation.
+    for (let col=0;col<w;col++) {
+      const x = col/(w-1);
+      const center = ridge(x,compact);
+      const east = smooth(clamp((x-.08)/.82));
+      const bulge = bell(x-.75,.135);
+      const tide = .23+.77*east;
+      const plum = bell(x-.54,.115)+.6*bell(x-.97,.085);
+      for (let row=0;row<h;row++) {
+        const y = row/(h-1);
+        const offset = 4*(row*w+col);
+        const veil = 1-smooth(clamp((y-.46)/.36));
+        if (!veil) continue;
+        const u = x*(compact ? 4 : 9);
+        const v = y*3+x*1.8;
+        const shape = cloudNoise(u+7,v+13)-.5;
+        const warp = cloudNoise(u*2.4+shape,v*2.4+7)-.5;
+        const curl = cloudNoise(u*5+warp,v*5+shape)-.5;
+        const fine = cloudNoise(u*12+curl,v*12+warp)-.5;
+        const grain = grainAt(col,row)-.5;
+        const f = shape*.54+warp*.5+curl*.38+fine*.28+grain*.16;
+        const d = y-center+shape*.17+warp*.071+curl*.038+fine*.014;
+        const mist = bell(d,.28+shape*.1);
+        const wisp = bell(y-.44+x*.66+warp*.06,.135)*bell(x-.46,.22)*(.56+f);
+        const gas = bell(d,.115+warp*.07);
+        const core = bell(d+.018,.061+curl*.05);
+        const rift = bell(d-.014+curl*.08+fine*.041,.03+warp*.038)*clamp(.53+1.7*fine+warp)
+          +.24*bell(d+.057-shape*.052+fine*.018,.016);
+        const stream = clamp((.45*gas+.55*core)*(.71+f+.25*warp)*(1-.75*rift));
+        if (day) {
+          // Cool sky above a sunlit bank of warm, broken cirrus.
+          const arc = y-(compact ? .53-.41*x : .17+1.28*(1.02-x)**2);
+          const wind = arc+.068*shape+.04*warp+.014*curl;
+          const blue = (.26+.74*east)*clamp(.84-y*.98+.32*mist+.2*f+.24*wisp);
+          const warmth = clamp(.32*bell(wind-.10,.21)+.65*bell(wind-.041,.084)*(.82+f)+.28*stream);
+          const white = clamp(.18*gas+.59*bell(wind,.024+warp*.022)*(.86+f)+.21*stream+.16*bulge*mist);
+          const a = clamp(blue+.45*warmth+.2*white);
+          const brushLight = (a,b)=>mix(mix(a,b,warmth),255,white);
+          data[offset] = brushLight(84+50*plum+24*f,255);
+          data[offset+1] = brushLight(147+24*f,195);
+          data[offset+2] = brushLight(245+5*f,175);
+          data[offset+3] = 255*a*veil;
+        } else {
+          // Indigo scattered light, ice blue knots and a hint of rose dust.
+          const knot = stream*(.62+.61*bulge);
+          const haze = mist*(.61+.81*f);
+          const warm = (plum+.34*bulge)*(.42+stream);
+          data[offset] = 35+56*warm+92*knot+25*haze;
+          data[offset+1] = 68+65*knot+35*haze+20*east-25*warm;
+          data[offset+2] = 168+59*haze+65*knot;
+          data[offset+3] = 255*veil*tide*clamp(.16*wisp+.26*haze+.14*gas*(1-rift)+.51*knot+.052*grain);
         }
-        texture.data[pixel+3] = 255*sky.hazeAlpha*textureAlpha;
       }
     }
-    paint.putImageData(texture,0,0);
+    brush.putImageData(pixels,0,0);
+    fields.set(key,image);
     return image;
   }
 
-  function makeDaybreak(narrow) {
+  function seeded(seed) {
+    return () => {
+      seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+  }
+
+  // Cache sub-pixel dust at display resolution. Its small islands leave
+  // real gaps between the groups without hundreds of per-frame paths.
+  function makeDust(scale) {
     const image = document.createElement('canvas');
-    image.width = 360;
-    image.height = 160;
-    const paint = image.getContext('2d');
-    const pixels = paint.createImageData(image.width,image.height);
-    const horizon = narrow ? sunHorizon.narrow : sunHorizon.wide;
-    const upperSky = [152,187,245], blossom = [249,201,190], rimColor = [255,253,250];
-    for (let row=0; row<image.height; row++) {
-      const y = row/(image.height-1);
-      for (let column=0; column<image.width; column++) {
-        const x = column/(image.width-1);
-        const distance = Math.hypot((x-horizon.x)/horizon.radius,(y+(x-.8)*.25-1.27)/1.01)-1;
-        const focus = smooth(clamp((x-(narrow ? .09 : .26))/.57)) * (1-smooth(clamp((y-.53)/.43)));
-        const diffuse = .21+.39*bell(x-.89,.39)*bell(y-.28,.58);
-        const shade = diffuse + .13*bell(distance-.10,.135);
-        const sunlitMist = bell(x-.67,.20)*bell(distance+.025,.135);
-        const warmth = clamp(sunlitMist*.93 + .26*bell(distance+.08,.09));
-        // Two falloffs give the horizon a soft bloom and a finer illuminated edge.
-        const rim = .50*bell(distance,.070)+.39*bell(distance+.004,.014);
-        const texture = .95+.05*cloudNoise(x*24+2,y*18+3);
-        const offset = (row*image.width+column)*4;
-        for (let channel=0; channel<3; channel++) {
-          const tint = mix(upperSky[channel],blossom[channel],warmth);
-          pixels.data[offset+channel] = mix(tint,rimColor[channel],rim);
-        }
-        pixels.data[offset+3] = 255*clamp(focus*texture*(shade+.25*sunlitMist+.32*rim));
+    image.width = Math.ceil(width*scale);
+    image.height = Math.ceil(height*scale);
+    const brush = image.getContext('2d');
+    brush.scale(scale,scale);
+    const random = seeded(3713);
+    const day = sky === skies.light;
+    const colors = day ? ['#fff','#fffefa','#deefff'] : ['#f9ffff','#bbdeff','#ffd8b1'];
+    const clusters = Math.round(clamp(width/30,11,51));
+    for(let group=0;group<clusters;group++){
+      const cx = .035+.96*random()**.71;
+      const cy = group%4===0 ? random()*.46 : ridge(cx,compact)+(random()-.5)*.37;
+      const span = mix(11,59,random());
+      const count = Math.round(mix(11,44,random()));
+      for(let i=0;i<count;i++){
+        const x = cx*width+(random()+random()-1)*span*2;
+        const y = cy*height+(random()+random()-1)*span*.81-(x-cx*width)*.23;
+        const size = mix(.48,1.42,random()**2);
+        const fade = clearSky(x,y);
+        brush.globalAlpha = fade*mix(.17,.71,random())*(day ? 1 : .91);
+        brush.fillStyle = colors[Math.floor(3*random())];
+        brush.fillRect(x,y,size,size);
       }
     }
-    paint.putImageData(pixels,0,0);
     return image;
   }
 
@@ -164,19 +208,22 @@
 
   function makeRays(color) {
     const image = document.createElement('canvas');
-    image.width = image.height = 64;
-    const paint = image.getContext('2d');
-    for (const [x,y] of [[31,0],[0,23]]) {
-      const glow = paint.createLinearGradient(32-x,32-y,32+x,32+y);
-      glow.addColorStop(0,rgba(color,0));
-      glow.addColorStop(.5,rgba(color,.42));
-      glow.addColorStop(1,rgba(color,0));
-      paint.strokeStyle = glow;
-      paint.lineWidth = 2;
-      paint.beginPath();
-      paint.moveTo(32-x,32-y);
-      paint.lineTo(32+x,32+y);
-      paint.stroke();
+    image.width = image.height = 128;
+    const brush = image.getContext('2d');
+    brush.translate(64,64);
+    // A pearl-white core with diffraction spikes that taper in both axes.
+    for(const [x,y,a] of [[63,4,1],[49,3.6,.9],[63,11,.19],[49,10,.14]]){
+      const light = brush.createLinearGradient(-x,0,x,0);
+      light.addColorStop(0,rgba(color,0));
+      light.addColorStop(.36,rgba(color,a*.72));
+      light.addColorStop(.5,'white');
+      light.addColorStop(.64,rgba(color,a*.72));
+      light.addColorStop(1,rgba(color,0));
+      brush.fillStyle=light;
+      brush.beginPath();
+      brush.moveTo(-x,0); brush.lineTo(0,-y); brush.lineTo(x,0); brush.lineTo(0,y);
+      brush.fill();
+      brush.rotate(Math.PI/2);
     }
     return image;
   }
@@ -186,48 +233,44 @@
     if (palette === sky) return false;
     sky = palette;
     if (sky === skies.dark) {
-      atmosphere = makeGalacticHaze();
       cloudSprites = sky.clouds.map((color,index) => makeGlow(color,sky.cloudAlpha[index]));
     } else {
-      sunriseGlow = makeGlow('255,248,235',.34);
+      sunriseGlow = makeGlow('255,248,235',.48);
     }
-    starHalos = sky.halos.map(color => makeGlow(color,.22));
+    starHalos = sky.halos.map(color => makeGlow(color,sky === skies.dark ? .38 : .54));
     starRays = sky.halos.map(makeRays);
-    meteorGlow = makeGlow(sky.meteorHalo,.36);
+    meteorGlow = makeGlow(sky.meteorHalo,.44);
     return true;
   }
 
   function seedStars() {
-    let seed = 20261211;
-    const random = () => {
-      seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
-      return seed / 4294967296;
-    };
+    const random = seeded(73814);
     const count = Math.round(mix(140,190,clamp((width-360)/1100)));
     const close = Math.min(14,Math.round(count*.08));
-    const middle = Math.round(count*.32);
-    const far = count-close-middle;
-    const focalStars = width < 550 ? [[.77,.23],[.88,.35]] : [[.79,.23],[.89,.18],[.68,.38]];
+    const far = count-close-Math.round(count*.32);
+    // Break up the arc with a handful of well-separated bright stars.
+    const anchors = compact
+      ? [[.85,.177,1,1],[.68,.093,.64,0],[.937,.283,.46,2],[.43,.065,.45,1]]
+      : [[.766,.302,1,1],[.907,.127,.71,0],[.641,.233,.58,2],[.88,.496,.53,1],
+         [.397,.20,.56,0],[.536,.298,.4,1],[.974,.272,.32,2],[.14,.064,.35,1]];
     stars = Array.from({length:count}, (_,index) => {
-      const depth = index < far ? 0 : index < far+middle ? 1 : 2;
+      const depth = index < far ? 0 : index < count-close ? 1 : 2;
       const layer = depths[depth];
-      const alongBand = random() < (depth === 2 ? .55 : .67);
-      const clustered = alongBand && random() < .58;
-      let x = clustered ? mix(.48,.99,(random()+random())*.5) : random();
-      let y = alongBand ? bandCenter(x)+(random()+random()-1)*(clustered ? .25 : .38) : random();
-      const focal = focalStars[index-far-middle];
-      if (focal) [x,y] = focal;
-      y = y < 0 || y > 1 ? random() : y;
-      const hue = random();
+      const anchor = anchors[index-count+close];
+      let x = random(), y = random()*.66;
+      if(random()<.36) y = ridge(x,compact)+(random()+random()-1)*.4;
+      if(y<0 || y>.68) y=random()*.64;
+      if(anchor) [x,y]=anchor;
+      const color = random();
+      const size = anchor ? anchor[2] : random()**1.7;
       return {
-        depth, x, y,
-        hue: depth === 0 ? Number(hue >= .5) : hue < .7 ? 0 : hue < .9 ? 1 : 2,
-        radius:mix(...layer.radius,focal ? mix(.74,.99,random()) : random()**1.6),
-        prominence:focal ? 1 : mix(depth === 2 ? .46 : .72,1,random()**1.8),
-        phase:random()*tau,
-        period:mix(...layer.period,random()),
-        glow:mix(6,10,random()),
-        rays:focal ? mix(6,9,random()) : 0
+        depth,x,y,
+        hue:anchor ? anchor[3] : depth===0 ? Number(color>=.5) : color<.7 ? 0 : color<.9 ? 1 : 2,
+        radius:mix(...layer.radius,size),
+        prominence:anchor ? 1 : mix(depth===2 ? .48 : .76,1,random()),
+        phase:random()*tau,period:mix(...layer.period,random()),
+        glow:anchor ? 9+anchor[2]*7 : mix(6,10,random()),
+        rays:anchor ? 4+anchor[2]*10 : depth===2 ? 4 : 0
       };
     });
   }
@@ -235,12 +278,11 @@
   function measure() {
     if (art.hidden) return;
     const artBox = art.getBoundingClientRect();
-    const lastStatus = nav.querySelector('.discovery-feedback') || nav.querySelector('#radar-crawl-clock') || nav;
-    const bottom = Math.max(
-      lastStatus.getBoundingClientRect().bottom,
-      nav.querySelector('.discovery-nav-row')?.getBoundingClientRect().bottom || 0,
-      main.querySelector('#discovery-search-shell').getBoundingClientRect().bottom
-    );
+    // Hidden controls report a zero rectangle even when the hero is far
+    // above the viewport. Never treat the viewport origin as the hero edge.
+    const rows = [main.querySelector('#discovery-search-shell'), nav.querySelector('.discovery-nav-row'),
+      nav.querySelector('#radar-crawl-clock'), nav.querySelector('.discovery-feedback')];
+    const bottom = Math.max(...rows.filter(el=>el?.getClientRects().length).map(el=>el.getBoundingClientRect().bottom));
     const nextHeight = Math.ceil(bottom - artBox.top + 44);
     if (nextHeight <= 44 || artBox.width <= 0) return;
     if (height !== nextHeight) art.style.setProperty('--discovery-sky-height',nextHeight+'px');
@@ -250,11 +292,7 @@
     const pixelWidth = Math.round(nextWidth*scale);
     const pixelHeight = Math.round(nextHeight*scale);
     const paletteChanged = refreshPalette();
-    if (sky === skies.light && (paletteChanged || narrowDaybreak !== (nextWidth < 570))) {
-      narrowDaybreak = nextWidth < 570;
-      atmosphere = makeDaybreak(narrowDaybreak);
-    }
-
+    compact = nextWidth < 570;
     if (nextWidth !== width || nextHeight !== height || pixelWidth !== canvas.width || pixelHeight !== canvas.height || !base) {
       const widthChanged = nextWidth !== width;
       width = nextWidth;
@@ -265,13 +303,20 @@
       if (widthChanged) seedStars();
       base = null;
     }
-    if (!base || paletteChanged) {
+    const resized = !base || paletteChanged;
+    if (resized) {
       base = context.createLinearGradient(0,0,0,height);
       sky.base.forEach((color,index) => base.addColorStop([0,.53,1][index],color));
-      staticDirty = true;
     }
 
+    const bar = rows[0].querySelector('.search-bar-wrap').getBoundingClientRect();
+    const nextLimit = rows[1]?.getClientRects().length ? rows[1].getBoundingClientRect().top-bounds.top : bar.bottom-bounds.top+12;
     const previous = titleBounds;
+    const nextBar = {left:bar.left-bounds.left,right:bar.right-bounds.left,top:bar.top-bounds.top,bottom:bar.bottom-bounds.top};
+    const moved = (a,b) => !b || Object.keys(a).some(key=>Math.abs(a[key]-b[key])>.25);
+    const controlsChanged = Math.abs(skyLimit-nextLimit)>.25 || moved(nextBar,searchBounds);
+    skyLimit = nextLimit;
+    searchBounds = nextBar;
     titleBounds = titles.flatMap(title => {
       textRange.selectNodeContents(title);
       return Array.from(textRange.getClientRects(), rect => ({
@@ -279,8 +324,11 @@
         top:rect.top-bounds.top, bottom:rect.bottom-bounds.top
       }));
     });
-    staticDirty ||= titleBounds.length !== previous.length || titleBounds.some((box,index) =>
-      Object.keys(box).some(key => Math.abs(box[key]-previous[index][key]) > .25));
+    if (resized || controlsChanged || titleBounds.length !== previous.length ||
+        titleBounds.some((box,index)=>moved(box,previous[index]))) {
+      staticDirty = true;
+      dust = null;
+    }
   }
 
   function titleShade(x,y) {
@@ -290,6 +338,14 @@
       if (distance < 38) alpha = Math.min(alpha,.25 + .75*smooth(distance/38));
     }
     return alpha;
+  }
+
+  function clearSky(x,y) {
+    if(y>=skyLimit) return 0;
+    const b = searchBounds;
+    const dist = Math.max(b.left-x,x-b.right,b.top-y,y-b.bottom);
+    if (dist<=0) return 0;
+    return titleShade(x,y)*smooth(clamp((skyLimit-y)/36))*smooth(clamp(dist/16));
   }
 
   function dot(x,y,radius,color) {
@@ -307,14 +363,13 @@
     context.globalAlpha = 1;
     context.fillStyle = base;
     context.fillRect(0,0,width,height);
-    context.drawImage(atmosphere,0,scrollOffset,width,height);
-    const isDaybreak = sky === skies.light;
-    if (isDaybreak) {
-      const horizon = narrowDaybreak ? sunHorizon.narrow : sunHorizon.wide;
-      const x = .75+Math.sin(time*.24)*.064;
-      const y = 1.27-(x-.8)*.25-1.01*Math.sqrt(1-((x-horizon.x)/horizon.radius)**2);
-      context.globalAlpha = .46;
-      glow(sunriseGlow,width*x,height*y+scrollOffset,clamp(width*.13,56,180),height*.22);
+    const day = sky === skies.light;
+    const atmosphere = skyTexture(day,compact);
+    if (day) {
+      const x = .74+Math.sin(time*.21)*.072;
+      const y = compact ? .53-.41*x : .17+1.28*(1.02-x)**2;
+      context.globalAlpha = .62;
+      glow(sunriseGlow,width*x,height*y+scrollOffset,clamp(width*.14,56,180),height*.31);
     } else {
       nebulae.forEach((cloud,index) => {
         const phase = time*tau/cloud.period + cloud.phase;
@@ -326,26 +381,36 @@
           radius,radius*.76);
       });
     }
+    context.globalAlpha = .958+.042*Math.sin(time*tau/31);
+    context.drawImage(atmosphere,-6+4*Math.sin(time*tau/33)+offsetX,-3+scrollOffset+offsetY,width+12,height+6);
+    context.globalAlpha = 1;
+    dust ??= makeDust(canvas.width/width);
+    context.drawImage(dust,offsetX*1.3,offsetY*1.3+scrollOffset,width,height);
 
     for (const star of stars) {
       const layer = depths[star.depth];
-      const x = width*star.x + offsetX*layer.parallax;
+      const x = width*star.x + offsetX*layer.parallax + Math.sin(time*.21+star.phase)*star.depth*.52;
       const y = height*star.y + offsetY*layer.parallax + scrollOffset;
-      const phase = .5 + Math.sin(time*tau/star.period + star.phase)*.5;
+      const fade = clearSky(x,y);
+      if(fade<=.01) continue;
+      const phase = .5 + Math.sin(time*tau/star.period + star.phase + .18*Math.sin(time*.73+star.phase))*.5;
       const breath = star.depth === 0 ? .36+.3*phase+.34*(star.period-12)/8 : phase;
-      const dayShade = isDaybreak ? mix(.25,.88,smooth(clamp((star.x-.38)/.48))) : 1;
-      const alpha = mix(...layer.alpha,breath) * star.prominence * sky.starAlpha * titleShade(x,y) * dayShade;
+      const alpha = mix(...layer.alpha,breath) * star.prominence * fade;
       context.globalAlpha = alpha;
       let color = star.depth === 0 ? sky.far[star.hue] : sky.stars[star.hue];
       if (star.depth === 2) {
-        glow(starHalos[star.hue],x,y,star.glow);
-        if (star.rays) glow(starRays[star.hue],x,y,star.rays);
-        if (isDaybreak && star.rays) {
-          context.globalAlpha = titleShade(x,y)*.86;
-          color = '#FFFEFA';
-        }
+        const pulse = phase**4;
+        const size = star.glow*(.8+.46*pulse);
+        context.globalAlpha = alpha*(day ? .45 : .74);
+        glow(starHalos[star.hue],x,y,size*1.8);
+        context.globalAlpha = alpha;
+        glow(starHalos[star.hue],x,y,size*.63);
+        const spike = star.rays*(.74+.82*pulse);
+        glow(starRays[star.hue],x,y,spike,spike*1.25);
+        context.globalAlpha = Math.min(1,alpha*1.25);
+        color = '#FFFEFA';
       }
-      dot(x,y,star.radius,color);
+      dot(x,y,star.radius*(star.depth===2 ? .83 : 1),color);
     }
   }
 
@@ -354,8 +419,8 @@
     const angle = (demo ? 27 : between(22,34))*Math.PI/180;
     const dx = -Math.cos(angle), dy = Math.sin(angle);
     const distance = demo ? clamp(width*.38,190,312) : between(180,width < 520 ? 252 : 360);
-    const x = near ? near.x-dx*distance*.36 : width*(demo ? .84 : between(.58,.93));
-    const y = near ? near.y-dy*distance*.36-scrollOffset : height*(demo ? .21 : between(.08,.33));
+    const x = near ? near.x-dx*distance*.36 : width*(demo ? .955 : between(.61,.98));
+    const y = near ? near.y-dy*distance*.36-scrollOffset : height*(demo ? .062 : between(.018,.212));
     meteors.push({
       x,y,dx,dy,distance,
       born:time, life:demo ? .94 : between(.65,1.15),
@@ -397,21 +462,30 @@
   }
 
   function drawStreak(meteor,x,y,length,alpha) {
-    const tailX = x-meteor.dx*length, tailY = y-meteor.dy*length;
-    const acrossX = meteor.dy, acrossY = -meteor.dx;
+    const shade = alpha*titleShade(x,y)*smooth(clamp((skyLimit-y)/36));
     const half = meteor.headWidth*.5;
-    context.globalAlpha = alpha*titleShade(x,y);
-    const gradient = context.createLinearGradient(tailX,tailY,x,y);
-    sky.tail.forEach((color,index) => gradient.addColorStop([0,.52,.88,1][index],color));
-    context.fillStyle = gradient;
-    context.beginPath();
-    context.moveTo(tailX+acrossX*.05,tailY+acrossY*.05);
-    context.lineTo(x+acrossX*half,y+acrossY*half);
-    context.lineTo(x-acrossX*half,y-acrossY*half);
-    context.lineTo(tailX-acrossX*.05,tailY-acrossY*.05);
-    context.closePath();
-    context.fill();
-    glow(meteorGlow,x,y,meteor.halo);
+    context.save();
+    context.translate(x,y);
+    context.rotate(Math.atan2(meteor.dy,meteor.dx));
+    const ink = context.createLinearGradient(-length,0,0,0);
+    sky.tail.forEach((color,index) => ink.addColorStop([0,.52,.88,1][index],color));
+    context.fillStyle = ink;
+    // A soft outer ion trail and a sharply tapered filament share one path.
+    for (const [spread,opacity] of [[5,.055],[2.45,.14],[1,.96]]) {
+      context.globalAlpha = opacity*shade;
+      context.beginPath();
+      context.moveTo(-length,0);
+      context.lineTo(0,-half*spread);
+      context.lineTo(0,half*spread);
+      context.closePath();
+      context.fill();
+    }
+    context.globalAlpha = shade;
+    glow(meteorGlow,0,0,meteor.halo*1.6,meteor.halo*.84);
+    glow(meteorGlow,0,0,meteor.halo*.56);
+    context.restore();
+    context.globalAlpha = shade;
+    glow(starRays[1],x,y,meteor.halo*.66);
     dot(x,y,meteor.core,sky.core);
   }
 
@@ -424,14 +498,14 @@
       for (const ember of embers) {
         const age = time-ember.born;
         const x = ember.x+ember.vx*age, y = ember.y+ember.vy*age+scrollOffset;
-        context.globalAlpha = .32*(1-age/ember.life)**2*titleShade(x,y);
+        context.globalAlpha = .68*(1-age/ember.life)**1.6*titleShade(x,y);
         dot(x,y,ember.radius,sky.stars[1]);
       }
       for (const meteor of meteors) {
         const progress = clamp((time-meteor.born)/meteor.life);
         const point = meteorPoint(meteor,progress);
         const speed = (1-progress)**1.15;
-        const length = Math.max(2, meteor.distance*.53*smooth(clamp(progress/.23))*(.13+.87*speed));
+        const length = Math.max(2, meteor.distance*.83*smooth(clamp(progress/.33))*(.11+.89*speed));
         const alpha = (.82+.18*smooth(clamp(progress/.16)))*smooth(clamp((1-progress)/.35));
         drawStreak(meteor,point.x,point.y+scrollOffset,length,alpha);
       }
@@ -447,7 +521,8 @@
     offsetX = mix(offsetX,active ? 1-2*x/width : 0,easing);
     offsetY = mix(offsetY,active ? 1-2*y/height : 0,easing);
     scrollOffset = mix(scrollOffset,clamp(-bounds.top,0,height)*.11,easing);
-    art.style.opacity = 1-.55*(scrollOffset/(height*.11));
+    const opacity = (1-.55*(scrollOffset/(height*.11))).toFixed(3);
+    if (Number(art.style.opacity || 1) !== Number(opacity)) art.style.opacity = opacity;
   }
 
   const canPaint = () => entered && visible && !document.hidden && width > 0 && height > 0;
@@ -466,7 +541,7 @@
 
   function resetScene() {
     time = 0;
-    nextMeteor = .9;
+    nextMeteor = .84;
     companionAt = Infinity;
     firstMeteor = true;
     lastClick = -Infinity;
@@ -494,6 +569,7 @@
       }
       return;
     }
+    staticDirty = false;
     if (!frame) frame = requestAnimationFrame(animate);
   }
 
@@ -531,11 +607,12 @@
   },{passive:true});
   main.addEventListener('pointerleave',() => { pointer.x = pointer.y = null; });
   main.addEventListener('click',event => {
-    if (!frame || event.detail < 1 || event.button !== 0 || event.target.closest(interactive) ||
-        event.target.closest('h1,h2,h3,p,[role="status"]')) return;
+    if (!frame || !event.detail || event.button !== 0 || event.target.closest(interactive) ||
+        event.target.closest('p,[role="status"]')) return;
     const x = event.clientX-bounds.left, y = event.clientY-bounds.top;
     const now = performance.now();
     if (x < 0 || x > width || y < 0 || y > height || now-lastClick < 600) return;
+    if (titleBounds.some(r=>x>=r.left && x<=r.right && y>=r.top && y<=r.bottom)) return;
     if (addMeteor({x,y})) lastClick = now;
   });
 
