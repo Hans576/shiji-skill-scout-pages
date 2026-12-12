@@ -39,55 +39,12 @@ const ICONS = {
   refresh: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>'
 };
 
-function starterLibrary() {
-  return {
-    savedIds: ['find-skills', 'skill-creator', 'humanizer-zh', 'remotion', 'smart-charts', 'ppt-master', 'video-use', 'gh-epicgames-unreal-engine-skills', 'gh-quodsoler-unreal-engine-skills', 'gh-1374600146-manga-screenwriter'],
-    privateSkills: [],
-    workflows: [],
-    liveCrawled: [],
-    manualOverrides: {},
-    notes: {},
-    collections: [
-      { id: 'col_content', name: '漫剧与短视频', color: '#E11D48', items: [
-        { kind: 'catalog', id: 'gh-1374600146-manga-screenwriter' },
-        { kind: 'catalog', id: 'gh-1374600146-ai-series-art-director' },
-        { kind: 'catalog', id: 'seedance2-prompt' },
-        { kind: 'catalog', id: 'video-use' },
-        { kind: 'catalog', id: 'chengfeng-videocut' },
-        { kind: 'catalog', id: 'elevenlabs-tts' },
-        { kind: 'catalog', id: 'remotion-captions' },
-        { kind: 'catalog', id: 'hyperframes' }
-      ]},
-      { id: 'col_game', name: '游戏与 3D 创作', color: '#7C3AED', items: [
-        { kind: 'catalog', id: 'gh-epicgames-unreal-engine-skills' },
-        { kind: 'catalog', id: 'gh-quodsoler-unreal-engine-skills' },
-        { kind: 'catalog', id: 'gh-blender-image-to-3d' },
-        { kind: 'catalog', id: 'gh-roble3-cc-blender-skill' },
-        { kind: 'catalog', id: 'gh-arjun988-blender-director' },
-        { kind: 'catalog', id: 'gh-awesome-gamedev-agent-skills' },
-        { kind: 'catalog', id: 'gh-besty0728-unity-skills' },
-        { kind: 'catalog', id: 'gh-phaser-game-agent' }
-      ]},
-      { id: 'col_core', name: 'PPT 与日常办公', color: '#0D9488', items: [
-        { kind: 'catalog', id: 'ppt-master' },
-        { kind: 'catalog', id: 'smart-charts' },
-        { kind: 'catalog', id: 'docx' },
-        { kind: 'catalog', id: 'xlsx' },
-        { kind: 'catalog', id: 'pdf' }
-      ]},
-      { id: 'col_dev', name: '网站与代码开发', color: '#4338CA', items: [
-        { kind: 'catalog', id: 'frontend-design' },
-        { kind: 'catalog', id: 'systematic-debugging' },
-        { kind: 'catalog', id: 'webapp-testing' },
-        { kind: 'catalog', id: 'react-best-practices' }
-      ]}
-    ]
-  };
-}
-
+// Only an explicit backup restore can populate a new browser's personal library.
 function defaultUserState() {
-  const base = starterLibrary();
-  return {...base, savedIds:[], collections:base.collections.map(c=>({...c,items:[]}))};
+  return {
+    savedIds: [], privateSkills: [], workflows: [], collections: [],
+    liveCrawled: [], manualOverrides: {}, notes: {}
+  };
 }
 
 const RADAR_CACHE = 'skill-scout.radar.cache.v2';
@@ -371,10 +328,12 @@ function renderGhStarPill(s) {
   const repo = githubEntry(s.sourceUrl)?.repo;
   if (!repo) return '';
   const record = starRecord(s, repo);
+  // Private uploads must not opt into automatic GitHub lookups.
+  if (s._private && !record) return '';
   const n = record?.count;
   const detail = record ? `GitHub Stars: ${n.toLocaleString('en-US')} · 整个仓库累计${record.at ? ' · ' + localDate(record.at) : ''}` : 'GitHub 星数待读取';
   const icon = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg>';
-  return `<span class="gh-star-pill${!record ? ' muted' : n >= 1000 ? ' high' : ''}" data-gh-repo="${esc(repo)}" data-gh-value="${Number.isSafeInteger(s.stars) ? s.stars : ''}" data-gh-sampled="${esc(s._starSampledAt || '')}" title="${esc(detail)}">${icon}<span>${record ? fmtGhStars(n) : '—'}</span></span>`;
+  return `<span class="gh-star-pill${!record ? ' muted' : n >= 1000 ? ' high' : ''}" ${s._private ? '' : `data-gh-repo="${esc(repo)}"`} data-gh-value="${Number.isSafeInteger(s.stars) ? s.stars : ''}" data-gh-sampled="${esc(s._starSampledAt || '')}" title="${esc(detail)}">${icon}<span>${record ? fmtGhStars(n) : '—'}</span></span>`;
 }
 
 let radarRead, radarReadCache, radarSnapshot, radarReadAt = 0, radarPollAt = 0, automaticRadarTimer;
@@ -526,6 +485,17 @@ function predictSkillMeta(name, desc, url = '') {
   else eco = '个人收录';
 
   const rules = [
+    ['AI漫剧与短视频','视频转录与内容提取',/^wechat-article-video-download$/],
+    ['游戏与3D创作','网页 2D/3D 游戏开发',/^threejs-aaa-graphics-builder$/],
+    ['AI自动化与助手','Agent配置、连接与运行',/^hylo-setup$/],
+    ['行业与专业应用','医学文献与健康研究',/^clinical-evidence-reviewer$/],
+    ['AI自动化与助手','找技能与封装新Skill',/^skill-optimization$/],
+    ['UI与品牌视觉设计','交互动效与页面过渡',/\bux-animation\b/],
+    ['网站与代码开发','Git版本管理与协作',/^deerflow-maintainer-orchestrator$/],
+    ['游戏与3D创作','Unity / Godot / 多引擎',/\bebitengine\b/],
+    ['PPT与办公','文字文档与协同编辑',/\bhwpx\b/],
+    ['网站与代码开发','命令行工具与开发环境',/\b(?:mochi\.nvim|neovim)\b/],
+    ['产品、商业与增长','产品运营、指标与增长实验',/^platform-picker.*(?:game|游戏)/],
     ['AI自动化与助手','多Agent协作与质检',/agent-architecture-audit|approval-boundaries|orchestrator|多助手分工/],
     ['AI自动化与助手','定时任务与自动流',/^afk$|while you.re away/],
     ['网站与代码开发','前端框架与网页动效',/clone-website|website-clone|网页还原/],
@@ -601,6 +571,21 @@ function predictSkillMeta(name, desc, url = '') {
 }
 
 const publicCards = RAW_DATA.skills.map(skill => ({...skill, _kind:'catalog', _private:false, _note:''}));
+// Keep canonical shared fields separate from overrides, uploads and imports.
+let publicRadar = [];
+function getPublicSkills() {
+  return publicCards.concat(publicRadar);
+}
+
+function shareableCollection(members) {
+  const wanted = new Set(members.filter(s=>!s._private).map(s=>s.id));
+  const publicSkills = [];
+  for (const {id,name,categoryV2,sourceUrl} of getPublicSkills()) {
+    if (wanted.delete(id) && safeWebUrl(sourceUrl)) publicSkills.push({id,name,category:categoryV2,sourceUrl});
+  }
+  return {app:'skill-scout',collection:'分享分组',exportedAt:new Date().toISOString(),publicSkills};
+}
+
 const publicCardIds = new Set(publicCards.map(skill => skill.id));
 function allSkills() {
   const pub = publicCards.map(skill => {
@@ -1307,6 +1292,7 @@ function applyRadarSnapshot(data) {
   if (usableSample(data.sampledAt) < previousTime) throw new Error('服务只返回了较旧的快照，保留当前榜单。');
   if (!verified.size && radarActiveItems().length) throw new Error('本次没有符合条件的新增项目，保留上次榜单。');
 
+  publicRadar = [...verified.values()].filter(s=>!publicCardIds.has(s.id)).map(s=>({...s}));
   const retained = referencedRadarIds();
   for (const card of previous) {
     const replacement = verified.get(card.id);
@@ -1417,7 +1403,7 @@ function renderSidebar() {
       <span>${esc(c.name)}</span></button>`;
   }).join('');
   if (groupList._content !== groups) {
-    groupList.innerHTML = groups;
+    groupList.innerHTML = groups || '<p class="group-hint">按项目整理常用 Skill</p>';
     groupList._content = groups;
   }
 }
@@ -1588,13 +1574,12 @@ function renderAnalytics(full) {
     ['verified', '精选已核验', 'var(--emerald)'],
     ['community', '社区精选', 'var(--amber)'],
     ['github', 'GitHub 采集', 'var(--primary)'],
-    ['local', '本机盘点', 'var(--text-muted)'],
     ['candidate', '历史候选', '#94A3B8'],
     ['private', '我上传的', 'var(--violet)']
   ];
   const trustBars = trustDefs.filter(([code]) => (trustCounts[code] || 0) > 0).map(([code, label, color]) => {
     const n = trustCounts[code] || 0, pct = ((n / full.length) * 100).toFixed(1);
-    return `<div class="bar-row"${code === 'local' ? '' : ` data-jump-trust="${code}"`}>
+    return `<div class="bar-row" data-jump-trust="${code}">
       <div class="bar-head"><span>${label}</span><span style="font-family:var(--mono);color:var(--text-secondary);">${n} (${pct}%)</span></div>
       <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${color};"></div></div>
     </div>`;
@@ -1846,6 +1831,11 @@ function renderGoalPlan(skills) {
 }
 
 function render(skipStarRefresh = false) {
+  // Deleted groups can still be in the tab's history, or in a different tab.
+  if (ui.view.startsWith('col:') && !userState.collections.some(c=>'col:'+c.id===ui.view)) {
+    ui.view = 'library';
+    ui.libTab = 'all';
+  }
   document.getElementById('task-hint')?.remove();
   discoveryDetails.clear();
   if (ui.query) loadSearchDescriptions();
@@ -1892,7 +1882,9 @@ function render(skipStarRefresh = false) {
   const isCollectionView = ui.view.startsWith('col:');
   const isLibraryView = ui.view === 'library';
   const scoped = getScopedSkills(full);
-  const layoutSwitcher = `
+  const emptyShelf = (isLibraryView || isCollectionView) && !scoped.length;
+  if (emptyShelf) filterRegion.style.display = 'none';
+  const layoutSwitcher = emptyShelf ? '' : `
     <div class="seg-group" aria-label="显示方式">
       <button class="seg-btn ${ui.layout === 'grid' ? 'active' : ''}" data-layout="grid" title="卡片" aria-label="卡片" aria-pressed="${ui.layout === 'grid'}">${ICONS.grid} <span>卡片</span></button>
       <button class="seg-btn ${ui.layout === 'list' ? 'active' : ''}" data-layout="list" title="列表" aria-label="列表" aria-pressed="${ui.layout === 'list'}">${ICONS.list} <span>列表</span></button>
@@ -1906,8 +1898,8 @@ function render(skipStarRefresh = false) {
     if (col) bannerHost.innerHTML = `<div class="context-banner collection-banner anim-in">
       <strong>${scoped.length} 个 Skill</strong>
       <div class="banner-actions">
-        <button class="btn btn-primary btn-xs" id="btn-col-copy-prompt" data-id="${esc(col.id)}">复制整套给 AI</button>
-        <button class="btn btn-secondary btn-xs" id="btn-col-share" data-id="${esc(col.id)}">导出分享</button>
+        <button class="btn btn-primary btn-xs" ${emptyShelf?'hidden':''} id="btn-col-copy-prompt" data-id="${esc(col.id)}">复制整套给 AI</button>
+        <button class="btn btn-secondary btn-xs" ${emptyShelf?'hidden':''} id="btn-col-share" data-id="${esc(col.id)}" title="只分享公共目录和榜单里的 Skill，不含分组名或笔记">导出公开 Skill</button>
         <button class="btn btn-secondary btn-xs" id="btn-col-rename" data-id="${esc(col.id)}">重命名</button>
         <button class="btn btn-danger btn-xs" id="btn-col-delete" data-id="${esc(col.id)}">删除</button>
       </div>
@@ -1924,9 +1916,8 @@ function render(skipStarRefresh = false) {
       </div>
       ${layoutSwitcher}`;
     bannerHost.innerHTML = `<div class="library-storage">
-      <p>个人库保存在此浏览器，换设备可导出后导入。</p>
+      <p>个人库和工作流保存在当前浏览器。换设备或清理数据前，请先导出备份。</p>
       <div class="banner-actions">
-        ${!userState.savedIds.length ? '<button class="btn btn-secondary btn-xs" id="btn-starter">加入推荐起步包</button>' : ''}
         <button class="btn btn-secondary btn-xs" id="btn-export">导出备份</button>
         <button class="btn btn-secondary btn-xs" id="btn-import">导入文件</button>
       </div>
@@ -2078,10 +2069,24 @@ function render(skipStarRefresh = false) {
       ? `<p>全部用途里有 ${hasOtherMatches.toLocaleString('zh-CN')} 个相关 Skill。</p><button class="btn btn-secondary" id="btn-discovery-widen">查看全部匹配</button>`
       : needsDirection ? `<p>先选一个方向，或者补充你想做什么。</p><div class="col-pill-grid" role="group" aria-label="选择任务方向">${clarifyChoices}</div>`
       : ui.query ? '<p>可以补充要处理的材料、想要的成品或使用的平台。</p>' : '<p>试试调整筛选条件。</p>';
+    if (emptyShelf) {
+      const upload = isLibraryView && ui.libTab === 'private';
+      const headline = isCollectionView ? '把相关 Skill 放进这个分组' : upload ? '收录你的第一个 Skill' :
+        ui.libTab === 'saved' ? '还没有收藏' : '从第一个收藏开始';
+      const help = isCollectionView ? '在卡片详情里选择这个分组，也可以批量加入。' :
+        upload ? '粘贴链接、说明或截图，确认后就能在这里找到它。' : '在发现页点卡片右上角的书签，就能在这里找到它。';
+      host.innerHTML = `<div class="empty-state personal-empty anim-in">
+        ${isCollectionView ? ICONS.layers : upload ? ICONS.grid : ICONS.bookmark}
+        <h3>${headline}</h3><p>${help}</p>
+        ${upload ? '<button class="btn btn-primary btn-sm" id="btn-empty-ingest">收录 Skill</button>' :
+          '<button class="btn btn-primary btn-sm" data-view="explore">去发现 Skill</button>'}
+      </div>`;
+      updateBatchBar();
+      return;
+    }
     host.innerHTML = `<div class="empty-state anim-in">
-      <h3>${isLibraryView && !scoped.length ? '暂无 Skill' : needsDirection ? '你想解决什么？' : empty}</h3>
-      ${isDiscovery ? (!isRanking || rankingRows.length ? discoveryEmptyHelp : '') : `<button class="btn btn-secondary" id="btn-empty-reset" ${isLibraryView && !scoped.length ? 'hidden' : ''}>清除筛选</button>`}
-      ${isLibraryView && !scoped.length ? '<button class="btn btn-secondary" data-view="explore">前往发现 Skill</button>' : ''}
+      <h3>${needsDirection ? '你想解决什么？' : empty}</h3>
+      ${isDiscovery ? (!isRanking || rankingRows.length ? discoveryEmptyHelp : '') : `<button class="btn btn-secondary" id="btn-empty-reset">清除筛选</button>`}
     </div>`;
     updateBatchBar();
     return;
@@ -2213,7 +2218,7 @@ function openInspector(id) {
       </div>
       ${s.variants.map(v => `<div class="variant-item">
         <div><code>${esc(v.name)}</code></div>
-        ${safeWebUrl(v.sourceUrl) ? `<a href="${esc(v.sourceUrl)}" target="_blank" rel="noopener">查看 ↗</a>` : '<span style="color:var(--text-muted);font-size:11.5px;">本机记录</span>'}
+        ${safeWebUrl(v.sourceUrl) ? `<a href="${esc(v.sourceUrl)}" target="_blank" rel="noopener">查看 ↗</a>` : '<span style="color:var(--text-muted);font-size:11.5px;">未提供公开链接</span>'}
       </div>`).join('')}
     </div>
   ` : '';
@@ -2260,7 +2265,7 @@ function openInspector(id) {
 
       <div class="drawer-section">
         <div class="drawer-section-title">个人分组</div>
-        <div class="col-pill-grid">${colPills || '<span style="font-size:12.5px;color:var(--text-muted);">暂无分组</span>'}</div>
+        <div class="col-pill-grid">${colPills}<button type="button" class="col-toggle-pill" id="drawer-new-col">＋ 新建分组并加入</button></div>
       </div>
 
       ${variantsHtml}
@@ -2301,6 +2306,10 @@ function openInspector(id) {
   if (verifyDraft) verifyDraft.onclick = () => {
     closeInspector();
     showIngestModal('text', s.sourceUrl || '', s.id);
+  };
+  drawer.querySelector('#drawer-new-col').onclick = () => {
+    if (!createCollection([s.id])) return;
+    render(); openInspector(s.id);
   };
   drawer.querySelectorAll('[data-drawer-col]').forEach(btn => {
     btn.onclick = () => {
@@ -2638,9 +2647,7 @@ function showIngestModal(defaultMode = 'text', initialInput = '', draftId = '') 
       }
     })) return;
     modal.close();
-    ui.view = 'library';
-    ui.libTab = 'all';
-    render();
+    navigateView('library',{libTab:'all'});
     toast(`${item.ingestStatus === 'draft' ? '已保存草稿' : '已收录'}「${item.titleZh || item.name}」`);
   };
 
@@ -2650,14 +2657,35 @@ function showIngestModal(defaultMode = 'text', initialInput = '', draftId = '') 
   }
 }
 
+function createCollection(ids = []) {
+  const name = prompt('分组名称，例如「动画短片」')?.trim();
+  if (!name) return;
+  const id = 'col_' + crypto.randomUUID();
+  const privateIds = new Set(userState.privateSkills.map(skill=>skill.id));
+  const items = [...new Set(ids)].map(id=>({id,kind:privateIds.has(id)?'private':'catalog'}));
+  if (!commitPersonal(state=>state.collections.push({
+    id,name,color:COL_COLORS[state.collections.length % COL_COLORS.length],items
+  }))) return;
+  updateRailPreference('groups','open');
+  toast(items.length ? `已新建分组并加入 ${items.length} 项` : '已新建个人分组');
+  return id;
+}
+
 function showAddToCollectionModal(skillIds, label) {
+  if (!userState.collections.length) {
+    if (createCollection(skillIds)) {
+      if (ui.batchMode) { ui.selectedIds.clear(); ui.batchMode = false; }
+      render();
+    }
+    return;
+  }
   const rows = userState.collections.map(c =>
     `<label class="switch-label" style="padding:10px 12px;border:1px solid var(--border);border-radius:9px;justify-content:space-between;">
       <span style="display:flex;align-items:center;gap:8px;"><span class="col-dot" style="background:${esc(c.color)}"></span><strong>${esc(c.name)}</strong> <small style="color:var(--text-muted);">(${c.items.length})</small></span>
       <input type="checkbox" class="mass-col-cb" value="${esc(c.id)}">
     </label>`
   ).join('');
-  openModal(`将 ${label} 加入分组`, `<div style="display:flex;flex-direction:column;gap:8px;">${rows || '<p style="font-size:13px;">请先在左侧新建一个分组。</p>'}</div>`,
+  openModal(`将 ${label} 加入分组`, `<div style="display:flex;flex-direction:column;gap:8px;">${rows}</div>`,
     `<button class="btn btn-secondary" onclick="document.getElementById('modal').close()">取消</button><button class="btn btn-primary" id="btn-mass-col-ok">确认加入</button>`);
   modal.querySelector('#btn-mass-col-ok').onclick = () => {
     const map = new Map(allSkills().map(s => [s.id, s]));
@@ -2931,6 +2959,23 @@ async function copySkillPrompt(id) {
   }
 }
 
+// The public URL is independent of the current route, query and personal data.
+const shareSite = document.getElementById('site-share');
+const publicHome = document.querySelector('meta[property="og:url"]').content + '#explore';
+const shareUrl = document.getElementById('share-site-url');
+const shareStatus = document.getElementById('share-site-status');
+shareUrl.addEventListener('click',()=>shareUrl.select());
+document.getElementById('copy-site-link').addEventListener('click',async ()=>{
+  try {
+    await navigator.clipboard.writeText(publicHome);
+    shareStatus.textContent = '链接已复制';
+  } catch {
+    shareUrl.focus();
+    shareUrl.select();
+    shareStatus.textContent = '请手动复制已选中的链接';
+  }
+});
+
 // Global Click Delegation
 document.addEventListener('click', e => {
   const t = e.target;
@@ -2946,7 +2991,15 @@ document.addEventListener('click', e => {
     updateRailPreference('groups',groupList.hidden ? 'open' : 'closed');
     return;
   }
-  if (mobileRail.matches && t.closest('#more-tools button,#btn-ingest,[data-view]')) setNavigationOpen(false);
+  if (mobileRail.matches && t.closest('#more-tools button,#btn-ingest,#btn-share-site,[data-view]')) setNavigationOpen(false);
+  if (t.closest('#btn-share-site')) {
+    shareUrl.value = publicHome;
+    shareStatus.textContent = '';
+    shareSite.showModal();
+    shareUrl.style.height = 'auto';
+    shareUrl.style.height = (shareUrl.scrollHeight + 2) + 'px';
+    return;
+  }
   if (t.closest('#btn-connection')) { document.getElementById('github-settings').showModal(); return; }
   if (t.closest('#btn-settings-close')) { document.getElementById('github-settings').close(); return; }
   if (t.id === 'btn-theme' || t.closest('#btn-theme')) { toggleTheme(); return; }
@@ -3100,15 +3153,8 @@ document.addEventListener('click', e => {
   const listRow = t.closest('[data-row-id]'); if (listRow && !t.closest('button,input,details')) { openInspector(listRow.dataset.rowId); return; }
 
   if (t.closest('#btn-new-col')) {
-    const name = prompt('分组名称，例如「动画短片」');
-    if (name && name.trim()) {
-      const id = 'col_' + Date.now();
-      if (!commitPersonal(state=>state.collections.push({ id, name: name.trim(), color: COL_COLORS[userState.collections.length % COL_COLORS.length], items: [] }))) return;
-      updateRailPreference('groups','open');
-      setNavigationOpen(false);
-      navigateView('col:' + id);
-      toast('已新建个人分组');
-    }
+    const id = createCollection();
+    if (id) { setNavigationOpen(false); navigateView('col:' + id); }
     return;
   }
   if (t.id === 'btn-col-rename') {
@@ -3120,7 +3166,7 @@ document.addEventListener('click', e => {
   if (t.id === 'btn-col-delete') {
     if (t.dataset.id && confirm('确定删除这个分组吗？（里面的 Skill 不会被删除）')) {
       if (!commitPersonal(state=>{ state.collections = state.collections.filter(c => c.id !== t.dataset.id); })) return;
-      ui.view = 'library'; render(); toast('已删除分组');
+      navigateView('library',{libTab:'all'}); toast('已删除分组');
     }
     return;
   }
@@ -3128,28 +3174,18 @@ document.addEventListener('click', e => {
     const col = userState.collections.find(c => c.id === t.dataset.id); if (!col) return;
     const members = getScopedSkills(allSkills());
     const lines = members.map((m, i) => `${i + 1}. ${m.name}（${m.categoryV2} / ${m.subcategoryV2}）：${m.summaryClean}`).join('\n');
-    copyGroupText(`以下是我的「${col.name}」工作流 Skill 栈（共 ${members.length} 项）：\n${lines}`,'已复制整套工作流 Prompt');
+    copyGroupText(`以下是我的「${col.name}」Skill 清单（共 ${members.length} 项）：\n${lines}`,'已复制分组指令');
     return;
   }
   if (t.id === 'btn-col-share') {
     const col = userState.collections.find(c => c.id === t.dataset.id); if (!col) return;
     const members = getScopedSkills(allSkills());
-    const pubOnly = members.filter(m => !m._private).map(m => ({ id: m.id, name: m.name, category: m.categoryV2, sourceUrl: m.sourceUrl }));
-    const skipped = members.length - pubOnly.length;
-    downloadJson({ app:'skill-scout', collection:col.name, exportedAt:new Date().toISOString(), publicSkills:pubOnly },`工作流分享-${col.name}.json`);
-    toast(skipped ? `已导出分享包（自动剔除 ${skipped} 个私有 Skill）` : '已导出可分享工作流 JSON'); return;
-  }
-  if (t.id === 'btn-starter') {
-    const base = starterLibrary();
-    const before = userState;
-    const available = new Set(allSkills().map(s=>s.id));
-    const groups = userState.collections.map(c=>{
-      const preset = base.collections.find(item=>item.id === c.id && item.name === c.name);
-      return preset && !c.items.length ? {...c,items:preset.items.filter(i=>available.has(i.id))} : c;
-    });
-    userState = {...before,collections:groups,savedIds:base.savedIds.filter(id=>available.has(id))};
-    if (!saveUserState()) { userState = before; return; }
-    render(); toast('已加入推荐收藏，并补齐空的默认分组'); return;
+    const file = shareableCollection(members);
+    const skipped = members.length - file.publicSkills.length;
+    if (!file.publicSkills.length) { toast('分组里暂无可分享的公开 Skill'); return; }
+    downloadJson(file,'拾技-公开技能分组.json');
+    toast(skipped ? `已导出公开 Skill，跳过 ${skipped} 项个人或未公开内容` : '已导出公开 Skill，未包含分组名和笔记');
+    return;
   }
   if (t.closest('#btn-export,#btn-backup')) {
     if (protectSavedState) {
@@ -3300,7 +3336,7 @@ document.getElementById('input-import').addEventListener('change', async event =
       return;
     }
     if (data?.app === 'skill-scout' && Array.isArray(data.publicSkills) && typeof data.collection === 'string') {
-      const publicIds = new Set(allSkills().filter(s=>!s._private).map(s=>s.id));
+      const publicIds = new Set(getPublicSkills().map(s=>s.id));
       const ids = [...new Set(data.publicSkills.map(s=>s?.id).filter(id=>publicIds.has(id)))];
       if (!ids.length) { toast('分享文件里没有可识别的公开 Skill'); return; }
       const id = 'col_' + crypto.randomUUID();
@@ -3308,9 +3344,8 @@ document.getElementById('input-import').addEventListener('change', async event =
       const name = data.collection.trim() || '分享分组';
       if (!commitPersonal(state=>state.collections.push({id,name,color:COL_COLORS[userState.collections.length % COL_COLORS.length],items:ids.map(id=>({id,kind:'catalog'}))}))) return;
 
-      resetFilters();
-      ui.view = 'col:' + id;
-      render();
+      updateRailPreference('groups','open');
+      navigateView('col:' + id);
       toast(over ? `已导入 ${ids.length} 项，${over} 项在当前库未找到` : `已新建「${name}」分组`);
       return;
     }
@@ -3326,10 +3361,8 @@ document.getElementById('input-import').addEventListener('change', async event =
     }
     catch { toast('恢复失败，浏览器无法保存数据'); return; }
     userState=withRadar(next); persistedState=serialized; protectSavedState=false; storageWarning='';
-    resetFilters();
-    ui.view = 'library';
-    ui.selectedIds.clear(); ui.batchMode=false;
-    closeInspector(); render(); toast('已恢复完整备份');
+    navigateView('library',{libTab:'all'});
+    toast('已恢复完整备份');
   } catch { toast('无法识别此文件，个人库已保留'); }
   finally { input.value=''; }
 });
@@ -3415,7 +3448,7 @@ function startWorkshop() {
     if (!globalThis.ScoutWorkshop || !globalThis.ScoutWorkflowAudit || !globalThis.ScoutWorkflowRecipes) throw Error('workflow scripts');
     userState.workflows = ScoutWorkshop.validateWorkflows(userState.workflows);
     ScoutWorkshop.init({
-  getSkills: allSkills, skillTitle: skillDisplayTitle, skillPurpose: skillDisplayPurpose,
+  getSkills: allSkills, getPublicSkills, skillTitle: skillDisplayTitle, skillPurpose: skillDisplayPurpose,
   skillProfile(skill) {
     if (skill._githubUnverified) return {input:'待核实',output:'待核实',inputTags:[],outputTags:[],role:'research',estimated:true};
     const profile = skillWorkflowProfile(skill);

@@ -5,7 +5,7 @@ const root = self.registration.scope;
 const allowed = root === 'https://hans576.github.io/shiji-skill-scout-pages/' ||
   ['localhost', '127.0.0.1', '[::1]'].includes(self.location.hostname);
 const prefix = 'scout-ui:' + root + ':';
-const current = prefix + '1';
+const current = prefix + '2';
 const isPage = url => url === root || url === root + 'index.html';
 // Runtime search data has its own refresh policy and no content hash.
 const isAsset = url => url.startsWith(root) && !url.startsWith(root + 'catalog-search-data.js?') &&
@@ -25,6 +25,8 @@ async function rememberFile(cache, url, response) {
 async function rememberPage(cache, response, mode = 'live') {
   if (!storable(response) || !/^text\/html/i.test(response.headers.get('content-type') || '')) return;
   const text = await response.clone().text();
+  // Do not warm the new cache from a pre-public HTML file still in HTTP cache.
+  if (!text.includes('<meta name="scout-release" content="public-1">')) return;
   if (!text.includes('id="scout-app"') || !text.includes('</html>')) return;
   const old = await cache.match(root);
   const previous = old ? await old.text() : '';

@@ -87,6 +87,37 @@ test('new real-world task families override incidental words in the description'
   }
 });
 
+test('published and browser examples cover illustrated, game and office tasks without guessing by ambiguous names',()=>{
+  const suggest=(name,summaryClean)=>api.suggestCopy({name,summaryClean,entryPath:'skills/current/SKILL.md'});
+  const cases=[
+    ['3d-inflate','Turn PNG images into low-poly, game-ready 3D models.',/低多边形/],
+    ['mochi','Builds interfaces inside Neovim with mochi.nvim, including popups.',/Neovim/],
+    ['ebitengine-game','Creates 2D games in Go with Ebitengine v2.',/Ebitengine/],
+    ['hwpx-editing','Read and edit HWPX files with Python.',/HWPX/],
+    ['platform-picker','Recommends where to release a game first.',/首发顺序/],
+    ['oil-visual','制作统一漫画墨线风格的解释图与透明插画素材。',/墨线漫画/],
+    ['directing-stickman-videos','Turn notes into stick figure animated videos.',/火柴人.*MP4/],
+    ['wechat-article-video-download','Save an embedded video from a public article.',/第 2 个视频.*MP4/],
+    ['threejs-aaa-graphics-builder','Improve browser game lighting and shadows.',/Three\.js.*阴影/],
+    ['hylo-setup','Walk through setup in chat.',/继续设置 Hylo/],
+    ['clinical-evidence-reviewer','Compare evidence about a dental treatment.',/牙线.*证据局限/],
+    ['skill-optimization','Optimizes skill file quality.',/SKILL\.md.*修改稿/],
+    ['charles-ux-animation','Decides how an interface moves.',/按下.*过渡时长/],
+    ['deerflow-maintainer-orchestrator','Comment-only GitHub issue or PR handling.',/问题单.*回复.*不发布/],
+    ['5km-littlebox-illustrations','Create hand-drawn Littlebox article illustrations.',/小盒.*手绘/]
+  ];
+  for(const [name,summary,expected] of cases){
+    const copy=suggest(name,summary);
+    assert.equal(copy.method,'scenario',name);
+    assert.match(copy.prompt,expected);
+    assert.ok(valid(copy.prompt) && copy.input && copy.output,name);
+    assert.ok(copy.title.length<=12 && copy.input.length<=15 && copy.output.length<=15,name);
+  }
+  for(const name of ['mochi','platform-picker','oil-visual','clinical-evidence-reviewer']){
+    assert.equal(suggest(name,'Unrelated service without documented examples.').method,'trial',name);
+  }
+});
+
 test('show a later empty retry queue separately without masking other sources or changing sample time',()=>{
   const src=app.slice(app.indexOf('function partialStatus('),app.indexOf('function radarStatusMarkup('));
   const status=vm.runInNewContext(src+';partialStatus',{usableSample:Date.parse,esc:String,localDate:String});

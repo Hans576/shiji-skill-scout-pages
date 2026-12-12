@@ -7,6 +7,7 @@ import {basename, dirname, join, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {runInNewContext} from 'node:vm';
 import {gzipSync} from 'node:zlib';
+import {checkAssets, checkCatalog, checkSupplementaryData, checkCardCopy} from './public-site.mjs';
 
 // Keep similar values close together for HTTP compression. The per-row shape
 // preserves the distinction between a missing property and an explicit null.
@@ -62,10 +63,13 @@ function compactSkill(skill) {
   return row;
 }
 
-function packCatalog(source) {
+function readCatalogJSON(source) {
   const match = /^globalThis\.ScoutCatalog\s*=\s*([\s\S]+);\s*$/.exec(source);
   assert.ok(match, 'Missing ScoutCatalog JSON');
-  const catalog = JSON.parse(match[1]);
+  return JSON.parse(match[1]);
+}
+
+function packCatalog(catalog) {
   const packed = {...catalog, skills: columns(catalog.skills.map(compactSkill))};
   return `globalThis.ScoutCatalog = (() => {
     ${restoreRows}
@@ -76,11 +80,12 @@ function packCatalog(source) {
   })();\n`;
 }
 
-function packCards(source) {
+function packCards(source, ids) {
   const block = /const enrichedSkillCards = (\{[\s\S]*?\n\});(?=\s*\/\/ END ENRICHED SKILL CARDS)/;
   const match = block.exec(source);
   assert.ok(match, 'Missing enrichedSkillCards JSON');
   const cards = JSON.parse(match[1]);
+  checkCardCopy(cards, ids);
   // Keep IDs explicit. Mixing cached releases must never remap card text to
   // another skill, even if a catalog update reorders its rows.
   return source.replace(block, () => `const enrichedSkillCards = (() => {
@@ -99,20 +104,25 @@ export function packSite(source, output) {
   const site = realpathSync(source);
   const dest = join(realpathSync(dirname(resolve(output))), basename(resolve(output)));
   assert.ok(dest !== site && !dest.startsWith(site + sep), 'Output must be outside site/');
-  mkdirSync(dest); // Reject existing directories, including stale releases.
+  checkAssets(site);
+  const data = readFileSync(join(site, 'catalog-data.js'), 'utf8');
+  const copy = readFileSync(join(site, 'skill-card-copy.js'), 'utf8');
+  const catalog = readCatalogJSON(data);
+  const ids = checkCatalog(catalog);
+  checkSupplementaryData(site, ids);
   const assets = [
-    ['catalog-data.js', packCatalog, 'ScoutCatalog'],
-    ['skill-card-copy.js', packCards, '({enrichedSkillCards,skillCardCopy})']
+    ['catalog-data.js', data, packCatalog(catalog), 'ScoutCatalog'],
+    ['skill-card-copy.js', copy, packCards(copy, ids), '({enrichedSkillCards,skillCardCopy})']
   ];
+  mkdirSync(dest); // Reject existing directories, including stale releases.
   cpSync(site, dest, {recursive: true, filter(file) {
     // Pages archives can dereference links. Never include paths outside site/.
     assert.ok(!lstatSync(file).isSymbolicLink(), 'Unexpected symlink in site/: ' + file);
     return !assets.some(([name]) => file === join(site, name));
   }});
-  for (const [name, pack, expression] of assets) {
-    const original = readFileSync(join(site, name), 'utf8');
+  for (const [name, original, packed, expression] of assets) {
     const file = join(dest, name);
-    writeFileSync(file, pack(original));
+    writeFileSync(file, packed);
     const published = readFileSync(file, 'utf8');
     // Prevent the upload if a field, nested object or card ever changes.
     assert.deepStrictEqual(evaluate(published, expression), evaluate(original, expression));

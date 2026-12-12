@@ -43,6 +43,7 @@ test('a failed deployment cannot replace the cached homepage or store a login pa
   const html={'Content-Type':'text/html'};
   await rememberPage(cache,new Response('bad gateway',{status:502,headers:html}));
   await rememberPage(cache,new Response('<html>partial',{headers:html}));
+  await rememberPage(cache,new Response('<html><script id="scout-app"></script></html>',{headers:html}),'warm');
   await rememberFile(cache,scope+'app.js?v=1',new Response('<html></html>',{headers:html}));
   await rememberFile(cache,scope+'app.js?v=1',new Response('text',{headers:{'Content-Type':'text/javascript','Cache-Control':'no-store'}}));
 });

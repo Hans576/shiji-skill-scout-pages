@@ -44,6 +44,34 @@
   ];
 
   const USE_CASES = [
+    // Distinct tasks first. Require context for ambiguous names like "mochi"
+    // and "platform-picker" so unrelated namesakes keep the cautious fallback.
+    [/^3d inflate$|\bimages?\b.{0,55}\binto low poly\b.{0,28}\b3d models?\b/i,
+      '把图片做成游戏模型','物件图片或透明底 PNG','低多边形三维模型',['image'],['3d'],'design'],
+    [/\bmochi nvim\b/i,
+      '为编辑器制作弹窗','弹窗内容、交互要求','Neovim 弹窗代码',['text','outline'],['code'],'code'],
+    [/\bebitengine\b.{0,20}\bgames?\b|\b2d games?\b.{0,28}\bebitengine\b/i,
+      '用 Go 开发二维游戏','玩法说明、操作方式','可试玩的二维游戏',['outline','topic'],['code'],'code'],
+    [/\bhwpx (?:edit(?:ing|or)?|word processor)\b|编辑\s*HWPX/i,
+      '修改韩文办公文档','HWPX 文件、修改清单','修改后的 HWPX 文档',['doc','text'],['doc'],'generate'],
+    [/\bwhere to release a game\b|\bgame (?:launch|release) platform(?:s| picker)?\b|游戏首发平台/i,
+      '选择游戏首发平台','引擎、包体、单局时长','平台推荐与发行顺序',['outline','text'],['outline','text'],'plan'],
+    [/漫画墨线.{0,20}(?:解释图|插画)/,
+      '用漫画线条画解释图','概念说明、对比要点','墨线解释图或透明插画',['text','outline'],['image'],'design'],
+    [/\b(?:stickman|stick figure)\b.{0,40}\b(?:animation|animated|videos?)\b|火柴人动画/i,
+      '把讲稿做成火柴人动画','主题、讲稿或分镜脚本','火柴人动画 MP4',['topic','text','outline'],['video'],'generate'],
+    [/^wechat article video download$|download.{0,30}video.{0,36}wechat official account article/i,
+      '保存公众号文章里的视频','公开文章链接、视频序号','核对过的 MP4 视频',['url'],['video'],'export'],
+    [/^three ?js aaa graphics builder$|upgrade three ?js games.{0,50}graphics/i,
+      '改善网页游戏的光影','Three.js 场景、参考图','材质和灯光改动',['code','image'],['code'],'design'],
+    [/^hylo setup$|setting up hylo\b/i,
+      '逐步完成 Hylo 设置','当前设置、上次进度','后续设置步骤与进度',['text'],['text'],'plan'],
+    [/evidence.{0,48}\bdental treatment\b|牙科治疗.{0,16}证据/i,
+      '对比牙科治疗研究证据','牙科问题、待比较方案','文献对比及证据局限',['text','doc'],['doc','text'],'research'],
+    [/^skill optimization$|optimizes? skill file quality/i,
+      '检查并改进技能说明','技能说明文件、使用场景','问题清单与修改稿',['skill','doc'],['skill','doc'],'review'],
+    [/\bux animation\b|interface moves and responds/i,
+      '设计界面操作动效','页面原型、操作步骤','动效时长和状态说明',['web','image'],['outline'],'design'],
     [/\b(?:code review|code audit|review (?:code|pull requests?|changes|diffs))\b|代码审[校阅查]|代码评审/i,
       '审查代码改动', '代码或改动差异、检查目标', '带位置和建议的问题清单', ['code'], ['text','data'], 'review'],
     [/\b(?:powerpoint|pptx?|slides?|presentations?)\b|演示文稿|幻灯片/i,
@@ -86,6 +114,19 @@
 
   // Keep example sentences tied to the task, independent of repository popularity.
   const SCENARIOS = {
+    '把图片做成游戏模型':'把这张透明底的宝箱 PNG 做成游戏用的低多边形模型，保留箱盖和锁扣的轮廓。',
+    '为编辑器制作弹窗':'用 mochi.nvim 为 Neovim 写一个文件选择弹窗，输入时筛选文件名，回车打开所选文件。',
+    '用 Go 开发二维游戏':'用 Go 和 Ebitengine 写一个接苹果小游戏，方向键移动篮子，漏接三次后显示得分和重玩入口。',
+    '修改韩文办公文档':'把这份 HWPX 合同里的交付日期改为 5 月 20 日，另存副本并核对表格和段落是否完整。',
+    '选择游戏首发平台':'这款 Godot 解谜游戏包体 25 MB，每局三分钟。以尽快收到试玩反馈为目标，比较网页平台、itch.io 和 Steam 的首发顺序。',
+    '用漫画线条画解释图':'用一幅墨线漫画对比串行和并行任务，左边画三人排队，右边画三人同时工作，标出耗时差异。',
+    '把讲稿做成火柴人动画':'把这份讲解水循环的讲稿做成 30 秒白板火柴人动画，依次演示蒸发、凝结和降雨，导出 MP4。',
+    '保存公众号文章里的视频':'从我自己发布的这篇公众号文章里保存正文第 2 个视频，导出 MP4 后核对能否正常播放。',
+    '改善网页游戏的光影':'调整这个 Three.js 夜景关卡的路灯、阴影和地面反光，让玩家能看清台阶边缘，列出修改的参数。',
+    '逐步完成 Hylo 设置':'从上次停下的位置继续设置 Hylo，每次只给我一个操作，等我确认后再往下走，最后列出未完成项。',
+    '对比牙科治疗研究证据':'对比牙线与牙间刷在减少牙龈出血方面的研究，注明检索范围、文献出处和证据局限，不为个人选择治疗方案。',
+    '检查并改进技能说明':'检查这份会议纪要 SKILL.md，指出触发条件和输出格式哪里不清楚，给出修改稿并保留原文件。',
+    '设计界面操作动效':'为收藏按钮设计悬停、按下和收藏成功三种反馈，写清各状态的变化、过渡时长和减少动效时的表现。',
     '审查代码改动':'检查这次订单页改动会不会影响旧订单，按文件和行号给出复现步骤与建议。',
     '制作演示文稿':'把这份季度复盘做成六页汇报，先讲目标与差距，再用一页列出下季度计划。',
     '给视频加字幕':'给这段课程录屏加同步中文字幕，检查每行长度并导出带字幕的视频。',
@@ -108,6 +149,8 @@
   };
   // The same rules run in the publisher and in direct browser searches.
   const EXTRA_CASES = [
+    [/^deerflow maintainer orchestrator$|\bcomment only github issue or pr\b/i,'起草项目反馈评论','问题单或代码改动记录','可供审核的评论草稿','根据这条 DeerFlow 导入失败的问题单，整理复现条件和缺失信息，起草给提交者的回复，先不发布。'],
+    [/\blittlebox illustrations?\b|小盒.{0,10}手绘配图/i,'绘制小盒手绘插图','文章正文、配图重点','手绘插图与插入位置','给这篇讲解产品迭代的文章配两幅小盒风格的手绘图，分别展示收集反馈和调整方案，注明插入段落。'],
     [/\b(?:approval boundaries|approval gates?|permission gates?|approval class|human in the loop)\b|操作确认|审批边界/i,'列出需先确认的操作','计划操作、权限范围','逐项确认清单','帮我评估整理网盘时的重命名、共享和删除操作，逐项说明风险和哪些必须先问我。'],
     [/\b(?:agent architecture audit|agent stack|audit agents?|agent audit|audit agent architecture)\b|助手架构检查/i,'检查智能助手的运行问题','助手配置、脱敏日志','问题证据与修复顺序','核查客服助手反复调用同一工具的原因，对照日志标出异常步骤，按影响排出修复顺序。'],
     [/\b(?:clone (?:a )?websites?|website clon(?:e|ing)|site recreation|recreate (?:a )?(?:site|page))\b|还原网页/i,'按原页面还原网站','自有网页与素材','可预览的还原页面','按我自己的作品集首页还原导航、项目网格和页脚，给出可预览页面并标明缺少的素材。'],

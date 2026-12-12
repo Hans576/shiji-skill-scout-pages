@@ -24,7 +24,7 @@ function runtime() {
   vm.runInContext(app.match(/^const SKILL_USAGE_FIELDS = .*$/m)[0],ctx);
   for (const name of ['safeWebUrl','githubEntry','readGithubEntry','parseIngestGitHub','fixedSkillSource','sameSkillRevision',
     'findIngestMatches','skillUsage','normalizeSkillPrompt','skillPromptText','sourceForPrompt','suggestPlan','predictSkillMeta',
-    'starterLibrary','defaultUserState','validateBackup','radarActiveItems','referencedRadarIds','withRadar',
+    'shareableCollection','defaultUserState','validateBackup','radarActiveItems','referencedRadarIds','withRadar',
     'personalSnapshot','saveUserState','changeBookmarks','commitPersonal']) {
     const start = app.indexOf('function '+name+'(');
     assert.ok(start>=0,name);
@@ -66,12 +66,45 @@ test('path revisions, ui in build and 3d in hashes cannot pick a category',()=>{
   assert.equal(predict('vite','build',url).subcategory,'前端框架与网页动效');
   assert.equal(predict('blueprint','step-by-step construction plan',url).category,'AI自动化与助手');
   assert.equal(predict('example','build a guide',url).category,'其他用途');
+  for (const [name,description,group] of [
+    ['mochi','Neovim UI','命令行工具与开发环境'],
+    ['platform-picker','where to release a game','产品运营、指标与增长实验'],
+    ['hwpx-editing','convert files in Python','文字文档与协同编辑'],
+    ['charles-ux-animation','review timing','交互动效与页面过渡'],
+    ['ebitengine-game','code audit in Go','Unity / Godot / 多引擎'],
+    ['deerflow-maintainer-orchestrator','issue review','Git版本管理与协作']
+  ]) {
+    const {category,subcategory}=predict(name,description,url);
+    assert.equal(subcategory,group);
+    assert.ok(data.subcategories[category].includes(subcategory));
+  }
+});
+test('fresh visitors have no sample groups or history and cannot seed each other',()=>{
+  const a=runtime(), b=runtime();
+  const empty={savedIds:[],privateSkills:[],workflows:[],liveCrawled:[],manualOverrides:{},notes:{},collections:[]};
+  assert.deepEqual(JSON.parse(JSON.stringify(a.userState)),empty);
+  a.userState.collections.push({id:'demo',name:'display',items:[]});
+  a.userState.notes['ppt-master']='note';
+  assert.deepEqual(JSON.parse(JSON.stringify(b.defaultUserState())),empty);
+  assert.doesNotMatch(app,/btn-starter|starterLibrary/);
+});
+test('group sharing uses canonical public fields and skips private and unverified items',()=>{
+  const ctx=runtime();
+  ctx.getPublicSkills=()=>[{id:'abc',name:'original',categoryV2:'writing',sourceUrl:'https://example.org/public'}];
+  const exported=ctx.shareableCollection([
+    {id:'abc',name:'secret',categoryV2:'secret',sourceUrl:'https://example.org/secret',_note:'secret'},
+    {id:'draft',_private:true},{id:'imported',sourceUrl:'https://example.org/unlisted'}
+  ]);
+  assert.equal(exported.publicSkills.length,1);
+  assert.equal(exported.publicSkills[0].name,'original');
+  assert.doesNotMatch(JSON.stringify(exported),/secret|draft|imported/);
 });
 test('a stale tab preserves bookmarks, excludes the shared feed and rolls back failed writes',()=>{
   const ctx=runtime();
   assert.equal(ctx.userState.savedIds.length,0);
   const external=ctx.defaultUserState();
   external.savedIds.push('ppt-master');
+  external.collections.push({id:'project',color:'#223344',name:'旧项目',items:[]});
   ctx.localStorage.setItem('library',JSON.stringify(external));
   ctx.userState.liveCrawled=[{id:'public',name:'public',_radarVisible:true}];
   assert.ok(ctx.changeBookmarks(['humanizer-zh'],true));
@@ -81,6 +114,6 @@ test('a stale tab preserves bookmarks, excludes the shared feed and rolls back f
   ctx.localStorage.setItem=()=>{throw Error('quota')};
   assert.equal(ctx.changeBookmarks(['ppt-master'],false),false);
   assert.equal(ctx.commitPersonal(state=>state.collections.pop()),false);
-  assert.equal(ctx.userState.collections.length,4);
+  assert.equal(ctx.userState.collections[0].name,'旧项目');
   assert.ok(ctx.userState.savedIds.includes('ppt-master'));
 });

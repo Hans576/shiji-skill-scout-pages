@@ -233,15 +233,16 @@ test('saved canvas offsets follow only matching cards and reject malformed posit
 
 const skills = readCatalog(new URL('catalog-data.js',site)).skills;
 const cards = new Map(skills.map(skill=>[skill.id,skill]));
-function fixture() {
-  let workflows = [], packet;
+function fixture(localSkills = skills) {
+  let workflows = [], packet, filename;
   workshop.init({getWorkflows:()=>workflows,saveWorkflows:data=>{ workflows=data; },
-    getResources:()=>[],getSkills:()=>skills,skillProfile:runtime.skillWorkflowProfile,skillPrompt:()=>'',isPersonal:()=>false,
-    tagLabel:tag=>tag,overlapGroup:()=>'',notify:()=>{},download:data=>{packet=plain(data);}});
-  return {download:(workflow,notes=false)=>{
-    runtime.handlers.share(runtime.handlers.sharePreview(workflow),{notes,resources:false});
+    getResources:()=>[],getSkills:()=>localSkills,getPublicSkills:()=>skills,
+    skillProfile:runtime.skillWorkflowProfile,skillPrompt:()=>'',isPersonal:()=>false,
+    tagLabel:tag=>tag,overlapGroup:()=>'',notify:()=>{},download:(data,name)=>{packet=plain(data);filename=name;}});
+  return {download:(workflow,options={})=>{
+    runtime.handlers.share(runtime.handlers.sharePreview(workflow),options);
     return packet;
-  },latest:()=>workflows.at(-1)};
+  },filename:()=>filename,latest:()=>workflows.at(-1)};
 }
 function report(workflow) {
   return plain(audit.analyze(workflow.stages,id=>{
@@ -300,9 +301,65 @@ test('goal and private notes stay local by default while mandatory instructions 
   assert.match(JSON.stringify(packet),/缺少视频文件时暂停合成/);
   assert(workshop.importTemplate(packet));
   assert.match(runtime.handlers.textSteps(latest(),false),/缺少视频文件时暂停合成/);
-  assert.equal(download(draft,true).workflow.goal,draft.goal);
-  assert.equal(download(draft,true).workflow.stages[1].note,draft.stages[1].note);
+  assert.equal(download(draft,{notes:true}).workflow.goal,draft.goal);
+  assert.equal(download(draft,{notes:true}).workflow.stages[1].note,draft.stages[1].note);
   assert.deepEqual(report(latest()).output,report(presets[0]).output);
+});
+
+test('shared templates default to public titles and profiles, remap links and leave the personal workflow intact',()=>{
+  const privateSkill = {id:'private_upload',name:'私人上传',_private:true};
+  const localOnly = {id:'private_live',name:'私人试用'};
+  const localOverride = {...cards.get('frontend-design'),titleZh:'私人改名',_note:'私人笔记'};
+  const {download,filename,latest} = fixture([...skills,privateSkill,localOnly,localOverride]);
+  const workflow = {id:'private_workflow',name:'私人上传工作流',description:'私人说明',goal:'私人目标',
+    stages:[
+      {id:'private_stage',title:'私人上传',skillIds:['private_upload','frontend-design','private_live'],
+        nodeTitles:{private_upload:'不公开的别名','frontend-design':'私人节点'},
+        nodeOffsets:{private_upload:{x:10,y:5},'frontend-design':{x:5,y:-5}},
+        note:'私人补充',resourceUrls:['https://example.org/?item=private_link']},
+      {id:'private_end',title:'私人收尾',skillIds:['webapp-testing'],note:'',resourceUrls:[]}
+    ],
+    links:[
+      {from:{stageId:'private_stage',skillId:'private_upload'},to:{stageId:'private_end',skillId:'webapp-testing'}},
+      {from:{stageId:'private_stage',skillId:'frontend-design'},to:{stageId:'private_end',skillId:'webapp-testing'}},
+      {from:{stageId:'private_end',skillId:'webapp-testing'},to:null}
+    ]};
+  const original = structuredClone(workflow);
+  const packet = download(workflow);
+  assert.doesNotMatch(JSON.stringify(packet),/私人|private_|不公开的别名/);
+  assert.equal(filename(),'拾技-分享模板.json');
+  assert.equal(packet.workflow.stages[0].title,cards.get('frontend-design').titleZh);
+  assert.deepEqual(packet.workflow.stages[0].nodeOffsets,{'frontend-design':{x:5,y:-5}});
+  assert.equal(packet.workflow.links.length,2);
+  assert.equal(packet.workflow.links[0].from.stageId,packet.workflow.stages[0].id);
+  assert.equal(packet.workflow.links[0].to.stageId,packet.workflow.stages[1].id);
+  assert.equal(packet.workflow.links[1].to,null);
+  assert(workshop.importTemplate(packet));
+  assert.deepEqual(plain(latest().links),packet.workflow.links);
+  const named = download(workflow,{labels:true});
+  assert.equal(named.workflow.name,workflow.name);
+  assert.equal(named.workflow.description,workflow.description);
+  assert.equal(named.workflow.stages[0].title,'私人上传');
+  assert.deepEqual(named.workflow.stages[0].nodeTitles,{'frontend-design':'私人节点'});
+  assert.doesNotMatch(JSON.stringify(named),/private_|不公开的别名|私人目标|私人补充/);
+  assert.equal(filename(),'拾技-分享模板.json');
+  const withUrls = download(workflow,{resources:true});
+  assert.deepEqual(withUrls.workflow.stages[0].resourceUrls,workflow.stages[0].resourceUrls);
+  assert.doesNotMatch(JSON.stringify(withUrls),/私人/);
+  assert.deepEqual(workflow,original);
+});
+
+test('a private first step becomes a neutral placeholder and incoming templates cannot bind to local uploads',()=>{
+  const {download,latest} = fixture([...skills,{id:'private_one',trustTier:'private',name:'私人上传'}]);
+  const draft = {id:'private_id',name:'私人上传工作流',description:'',stages:[
+    {id:'private_step',title:'私人上传',skillIds:['private_one'],resourceUrls:[],note:''}
+  ]};
+  const packet = download(draft);
+  assert.doesNotMatch(JSON.stringify(packet),/私人|private_/);
+  assert.deepEqual(packet.workflow.stages[0].skillIds,[]);
+  assert.equal(packet.workflow.stages[0].title,'待选择 Skill');
+  assert.equal(workshop.importTemplate({...packet,workflow:draft}),false);
+  assert.equal(latest(),undefined);
 });
 
 test('video and narration are both mandatory and broken routes reach copy, markdown and shared checklist',()=>{

@@ -492,34 +492,53 @@
   }
 
   function sharePreview(workflow) {
-    const items = new Map(skillList().map(row => [row.id,row]));
+    // Public copies never inherit an upload, a local override or a previously
+    // imported label just because it happens to have the same ID.
+    const catalog = integration.getPublicSkills?.() || globalThis.ScoutCatalog?.skills || [];
+    const items = new Map([...catalog,...globalThis.ScoutWorkflowManual]
+      .filter(row=>!row._private && row.trustTier !== 'private').map(row=>[row.id,row]));
+    const local = new Map(skillList().map(row=>[row.id,row]));
+    const official = presets.includes(workflow);
+    const stageIds = new Map(workflow.stages.map((step,index)=>[step.id,'stage_'+(index+1)]));
     const omitted = [];
-    const stages = workflow.stages.map((step,index) => keepNodeSettings({
-      ...recipes.metadata(step),id:step.id, title:step.title, note:step.note || '', resourceUrls:step.resourceUrls.map(allowedUrl).filter(Boolean),
-      skillIds:step.skillIds.filter(id => {
-        const skill = items.get(id);
-        if (!skill || skill._private || skill.trustTier === 'private') {
-          omitted.push({index, step:step.title, label:skill ? (skill.name || skillTitle(skill)) : id,
-            reason:skill ? '私人 Skill' : '当前目录找不到'});
-          return false;
-        }
-        return true;
-      })
-    },step.nodeTitles,step.nodeOffsets));
-    return {omitted,workflow:withLinks({...(workflow.goal && {goal:workflow.goal}),id:workflow.id,name:workflow.name,description:workflow.description,isPreset:false,
-      ...(workflow.links && {links:workflow.links})},stages)};
+    const stages = workflow.stages.map((step,index) => {
+      const skillIds = step.skillIds.filter(id=>{
+        const skill = local.get(id);
+        const personal = skill?._private || skill?.trustTier === 'private';
+        if (!personal && items.has(id)) return true;
+        omitted.push({index,step:step.title,label:skill ? (skill.name || skillTitle(skill)) : id,
+          reason:personal ? '私人 Skill' : '不在公开目录'});
+        return false;
+      });
+      const title = official ? step.title : skillIds.map(id=>skillTitle(items.get(id))).join('、') || '待选择 Skill';
+      return keepNodeSettings({...recipes.metadata({recipe:step.recipe,skillIds}),id:stageIds.get(step.id),
+        title,skillIds,note:'',resourceUrls:[]},null,step.nodeOffsets);
+    });
+    const name = official ? workflow.name : (stages.find(step=>step.skillIds.length)?.title || '分享')+'工作流';
+    const shared = {id:'wf_shared',name,description:official ? workflow.description : '',isPreset:false,stages};
+    if (Array.isArray(workflow.links)) {
+      const remap = end=>end && {stageId:stageIds.get(end.stageId),skillId:end.skillId};
+      shared.links = cleanLinks(workflow.links.map(link=>({from:remap(link.from),to:remap(link.to)})),stages);
+    }
+    return {omitted,workflow:shared,source:workflow,items};
   }
 
-  function share(preview, {notes, resources}) {
-    const {goal,...workflow} = preview.workflow;
-    const stages = workflow.stages.map(step => ({...step, note:notes ? step.note : '', resourceUrls:resources ? step.resourceUrls : []}));
-    const shared = {...workflow,stages,...(notes && goal && {goal})};
-    const result = analyze(shared,new Map(skillList().map(item=>[item.id,item])));
+  function share(preview, {labels, notes, resources}) {
+    const {workflow,source,items} = preview;
+    const stages = workflow.stages.map((step,index)=>{
+      const original = source.stages[index];
+      return keepNodeSettings({...step,title:labels ? original.title : step.title,
+        note:notes ? original.note || '' : '',
+        resourceUrls:resources ? original.resourceUrls.map(allowedUrl).filter(Boolean) : []},
+        labels ? original.nodeTitles : null);
+    });
+    const shared = {...workflow,stages,...(labels && {name:source.name,description:source.description}),
+      ...(notes && source.goal && {goal:source.goal})};
+    const result = analyze(shared,items);
     const checklist = {prepare:result.outcome.input,deliverables:result.output,supplements:result.supplements,
       issues:result.issues.map(issue=>issue.message)};
-    const filename = workflow.name.replace(/[\\/<>:"|?*]/g, '').slice(0,60) || '工作流';
-    integration.download({ app:shareApp, version:2, workflow:shared, checklist }, filename + '-分享模板.json');
-    integration.notify(preview.omitted.length ? '模板已导出，已略过 ' + preview.omitted.length + ' 个私人或缺失的 Skill' : '已导出分享模板');
+    integration.download({ app:shareApp, version:2, workflow:shared, checklist }, '拾技-分享模板.json');
+    integration.notify(preview.omitted.length ? '模板已导出，已略过 ' + preview.omitted.length + ' 个非公开目录的 Skill' : '已导出分享模板');
   }
 
   function importTemplate(data) {
@@ -529,6 +548,12 @@
       [workflow] = validateWorkflows([{...data.workflow, id:makeId('wf_custom'), isPreset:false}]);
     } catch {
       integration.notify('这个文件不是有效的工作流模板');
+      return false;
+    }
+    // A template supplied by someone else must not auto-attach local uploads.
+    const privateIds = new Set(skillList().filter(skill=>skill._private || skill.trustTier === 'private').map(skill=>skill.id));
+    if (workflow.stages.some(step=>step.skillIds.some(id=>privateIds.has(id)))) {
+      integration.notify('模板引用了本机的私人 Skill，已取消导入');
       return false;
     }
     if (!save([...workflows(),workflow], true)) return false;
@@ -578,14 +603,23 @@
 
   function openSharePreview(workflow, trigger) {
     const preview = sharePreview(workflow);
-    const noteItems = [], resourceItems = [];
-    if (workflow.goal) noteItems.push('<li><strong>本次目标</strong><span>'+esc(workflow.goal)+'</span></li>');
-    preview.workflow.stages.forEach((step,index) => {
-      const stepName = '第 ' + (index + 1) + ' 步 · ' + step.title;
-      if (step.note.trim()) noteItems.push('<li><strong>' + esc(stepName) + '</strong><span>' + esc(step.note) + '</span></li>');
+    const labelItems = [], noteItems = [], resourceItems = [];
+    const entry = (label,value)=>'<li><strong>'+esc(label)+'</strong><span>'+esc(value)+'</span></li>';
+    if (workflow.name !== preview.workflow.name) labelItems.push(entry('工作流名称',workflow.name));
+    if (workflow.description && workflow.description !== preview.workflow.description) labelItems.push(entry('工作流说明',workflow.description));
+    if (workflow.goal) noteItems.push(entry('本次目标',workflow.goal));
+    workflow.stages.forEach((step,index) => {
+      const stepName = '第 ' + (index + 1) + ' 步';
+      const published = preview.workflow.stages[index];
+      if (step.title !== published.title) labelItems.push(entry(stepName+'标题',step.title));
+      for (const id of published.skillIds) {
+        const alias = customNodeTitle(step,id);
+        if (alias) labelItems.push(entry(stepName+' · '+skillTitle(preview.items.get(id))+'的别名',alias));
+      }
+      if (step.note.trim()) noteItems.push(entry(stepName,step.note));
       for (const url of step.resourceUrls) {
         const safe = allowedUrl(url);
-        if (safe) resourceItems.push('<li><strong>' + esc(stepName) + '</strong><span>' + esc(safe) + '</span></li>');
+        if (safe) resourceItems.push(entry(stepName,safe));
       }
     });
     const option = (name, label, items) => items.length ?
@@ -594,17 +628,18 @@
     const omittedItems = preview.omitted.map(item => '<li><strong>第 ' + (item.index + 1) + ' 步 · ' + esc(item.step) + '</strong><span>' +
       esc(item.label) + ' · ' + esc(item.reason) + '</span></li>').join('');
     const dialog = showWorkflowDialog('确认分享内容','<form class="wf-dialog-form">' +
-      '<div class="wf-share-name"><strong>' + esc(workflow.name) + '</strong>' +
-      (workflow.description ? '<p>' + esc(workflow.description) + '</p>' : '') + '</div>' +
-      '<p>模板包含名称、说明、步骤与节点标题、连线、公开 Skill、人工步骤、预设操作要求和检查清单。个人目标及备注默认不分享。</p>' +
-      '<details><summary>查看步骤标题</summary><ol class="wf-preview-list">' + workflow.stages.map(step => '<li>' + esc(step.title) + '</li>').join('') + '</ol></details>' +
+      '<div class="wf-share-name"><strong>' + esc(preview.workflow.name) + '</strong>' +
+      (preview.workflow.description ? '<p>' + esc(preview.workflow.description) + '</p>' : '') + '</div>' +
+      '<p>默认仅分享公开 Skill、人工步骤、连线、预设要求和检查清单。勾选前请检查是否包含私人信息。</p>' +
+      '<details><summary>查看默认步骤标题</summary><ol class="wf-preview-list">' + preview.workflow.stages.map(step => '<li>' + esc(step.title) + '</li>').join('') + '</ol></details>' +
+      option('labels','包含我的名称、说明和自定义标题',labelItems) +
       option('notes','包含我的目标与补充要求',noteItems) + option('resources','包含参考链接',resourceItems) +
       (omittedItems ? '<div class="wf-share-omitted"><strong>以下 Skill 不会导出</strong><ul class="wf-preview-list">' + omittedItems + '</ul></div>' : '') +
       '<div class="wf-dialog-actions"><button class="btn btn-primary btn-sm" type="submit">导出分享模板</button></div></form>',trigger);
     dialog?.addEventListener('submit', event => {
       event.preventDefault();
       const selected = new FormData(event.target);
-      share(preview,{notes:selected.has('notes'), resources:selected.has('resources')});
+      share(preview,{labels:selected.has('labels'),notes:selected.has('notes'),resources:selected.has('resources')});
       dialog.close();
     });
   }
