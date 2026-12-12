@@ -1575,10 +1575,36 @@
     });
   }
 
+  function pickerSkills(picker, query, already, category, outputs) {
+    const {skills, profiles, replaceId, personalIds, scope, reviewOnly} = picker;
+    const key = searcher(query);
+    // Rank within the selected library/category, so an exact match outside
+    // this scope cannot suppress another useful result inside it.
+    const available = skills.filter(row=>row.id !== replaceId && !already.has(row.id) &&
+      (!category || row.categoryV2 === category) && (scope !== 'personal' || personalIds.has(row.id)) &&
+      (!reviewOnly || profiles.get(row.id).role === 'review'));
+    const ranked = key && globalThis.ScoutSearch?.rank(available, query);
+    const order = new Map((ranked || []).map((row,index)=>[row.id,index]));
+    const choices = [];
+    for (const row of available) {
+      const profile = profiles.get(row.id);
+      const match = order.get(row.id);
+      // Keep literal matches on workflow-only fields such as a file format.
+      if (key && match === undefined && ![row.name,profile.title,profile.input,profile.output,skillPurpose(row)]
+          .some(value=>searcher(value).includes(key))) continue;
+      const compatible = outputs.length > 0 && profile.inputTags.some(tag=>outputs.includes(tag));
+      choices.push({row,title:profile.title,hint:row.name,personal:personalIds.has(row.id),compatible,target:row.id,
+        exact:!!key && (searcher(row.name)===key || searcher(profile.title)===key),
+        rank:match ?? available.length, score:Number(compatible)*4 + Number(!profile.estimated)});
+    }
+    return choices.sort((a,b)=>Number(b.exact)-Number(a.exact) || a.rank-b.rank ||
+      Number(b.personal)-Number(a.personal) || b.score-a.score);
+  }
+
   function pickerResults(query = '') {
     const picker = state.picker;
     if (!picker) return;
-    const {kind,stepId,replaceId,skills,profiles} = picker;
+    const {kind,stepId,replaceId,profiles} = picker;
     if (picker.scope === 'github') { renderPickerGithub(picker,query.trim()); return; }
     const stages = current().stages;
     const index = stages.findIndex(step=>step.id === stepId);
@@ -1598,23 +1624,17 @@
     const source = resources
       ? resourceList().filter(row=>!already.has(allowedUrl(row.url)) && searcher([row.name,row.purpose,...(row.keywords || [])].join(' ')).includes(key))
           .map(row=>({row,title:row.name,hint:row.purpose,target:allowedUrl(row.url)}))
-      : skills.filter(row=>row.id !== replaceId && !already.has(row.id) && (!filter || row.categoryV2 === filter))
-          .map(row=>{
-            const profile = profiles.get(row.id);
-            const name = searcher(row.name);
-            const title = searcher(profile.title);
-            const fields = [name,title,searcher(skillPurpose(row)),searcher(profile.input),searcher(profile.output)];
-            const personal = picker.personalIds.has(row.id);
-            const compatible = outputs.length > 0 && profile.inputTags.some(tag=>outputs.includes(tag));
-            const score = Number(name===key || title===key)*8 + Number(compatible)*4 + Number(!profile.estimated);
-            return {row,title:profile.title,hint:row.name,personal,compatible,target:row.id,
-              review:profile.role==='review',score,matches:!key || fields.some(value=>value.includes(key))};
-          })
-          .filter(item=>item.matches && (picker.scope==='all' || item.personal) && (!picker.reviewOnly || item.review))
-          .sort((a,b)=>Number(b.personal)-Number(a.personal) || b.score-a.score);
+      : pickerSkills(picker,query,already,filter,outputs);
     const results = state.host.querySelector('[data-wf-picker-results]');
     const github = state.host.querySelector('[data-wf-picker-github]');
     results.setAttribute('aria-busy','false');
+    if (!resources && !source.length && globalThis.ScoutSearch?.needsClarification(query)) {
+      github.hidden = true;
+      results.innerHTML = '<li class="wf-empty">先选个方向，或输入你希望得到的结果。</li>' +
+        ['整理会议纪要','做可编辑 PPT','提取视频字幕','设计网页','游戏策划'].map(text=>
+          '<li>'+action(text,'picker-query',{extra:'data-target="'+esc(text)+'"'})+'</li>').join('');
+      return;
+    }
     github.hidden = resources || !integration.github || !query.trim() || source.length >= 3;
     github.innerHTML = github.hidden ? '' : action('在 GitHub 实时搜索「'+shortQuery(query)+'」','github-open',{kind:'primary'});
     results.innerHTML = source.slice(0,24).map(({row,title,hint,personal,compatible,target})=>
@@ -2022,6 +2042,13 @@
     if (command === 'audit-connect') { repairConnections(workflow); return; }
     if (command === 'starter') { startFromTemplate(workflow,target); return; }
     if (command === 'pick-review') { openPicker('append','',button,'',null,true); return; }
+    if (command === 'picker-query' && state.picker) {
+      const input = state.host.querySelector('[data-wf-picker-search]');
+      input.value = target;
+      pickerResults(target);
+      input.focus();
+      return;
+    }
     if (command === 'picker-scope' && state.picker) {
       setPickerScope(target);
       return;

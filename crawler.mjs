@@ -582,6 +582,48 @@ export function planChecks(rows,now) {
   return allocate(rows.filter(row=>!cacheValid(row,now)),CHECK_SLOTS,LIMITS.checksPerRun,now);
 }
 
+// The UI ranks measured gains per hour. A 28-hour observation cannot be compared
+// directly with a 20-hour observation by counting stars alone.
+function growthRate(card) {
+  return (card.growth || 0) / (card.delta24h?.hours || 24);
+}
+
+function recommendationEligible(row, now) {
+  return row.checked && now-row.checked <= 10*DAY && now-row.observe <= 3*DAY &&
+    LICENSES.has(row.repo.license) && row.entries?.some(entry=>entry.recognizedLicense);
+}
+
+// Spend the existing 80 anchor slots on current high stars and recent breakouts.
+// A past gain earns a recheck, never a fresh ranking without a new observation.
+function heatPriority(previous,knownRepos,now) {
+  const measured = new Map(), candidates = new Map(knownRepos), rising = [];
+  for (const row of Object.values(previous)) {
+    if (!row.repo || !(row.observe > now-10*DAY)) continue;
+    const {slug,stars} = row.repo;
+    measured.set(slug,row.observe);
+    const eligible = recommendationEligible(row,now);
+    if (eligible || knownRepos.has(slug)) candidates.set(slug,stars);
+    if (!eligible || now-row.observe > DAY) continue;
+    const day = growthFor(row.points,row.observe);
+    if (day?.aboveThreshold) rising.push({slug,rate:day.growth/day.hours});
+  }
+  const high = [...candidates.keys()].sort((a,b)=>candidates.get(b)-candidates.get(a) || a.localeCompare(b));
+  const anchors = new Set(high.slice(0,50));
+  for (const {slug} of rising.sort((a,b)=>b.rate-a.rate || a.slug.localeCompare(b.slug))) {
+    if (anchors.size >= 80) break;
+    anchors.add(slug);
+  }
+  for (const slug of high) {
+    if (anchors.size >= 80) break;
+    anchors.add(slug);
+  }
+  // The old six-hour offset repeatedly fetched the same subset. Rotate on
+  // successful observations instead, including irregular or skipped runs.
+  const rotation = [...knownRepos.keys()].filter(slug=>!anchors.has(slug))
+    .sort((a,b)=>(measured.get(a)||0)-(measured.get(b)||0) || a.localeCompare(b));
+  return {anchors,rotation};
+}
+
 export function pickRadarCards(ranked,now,shown = {}) {
   const picked = new Map();
   const take = (list,limit)=>{
@@ -592,7 +634,7 @@ export function pickRadarCards(ranked,now,shown = {}) {
       (shown[a.id] || 0)-(shown[b.id] || 0) || a.repo.localeCompare(b.repo));
   const high = [...ranked].sort((a,b)=>b.stars-a.stars);
   const history = ranked.filter(card=>card.starHistory?.added > 0).sort((a,b)=>b.starHistory.added-a.starHistory.added);
-  const rising = ranked.filter(card=>card.growth > 0);
+  const rising = ranked.filter(card=>card.growth > 0).sort((a,b)=>growthRate(b)-growthRate(a) || b.stars-a.stars);
   const niche = nicheCandidates(ranked);
   take(rising,18);
   take(history,8);
@@ -613,7 +655,7 @@ export function pickRadarCards(ranked,now,shown = {}) {
 
 export async function collectRadar({ token, catalog, state, old, now = Date.now(), api = makeGitHub(token) }) {
   const repositories = new Map(), sampled = new Set(), paths = new Map(), knownRepos = new Map();
-  const lanes = new Map(), lanesSucceeded = [];
+  const lanes = new Map(), lanesSucceeded = [], incompleteLanes = [];
   const previous = state.repositories && typeof state.repositories === 'object' ? state.repositories : {};
   const firstSeenBySkill = discoveryLedger(state,previous,now);
   const searchPages = {...state.searchPages};
@@ -633,8 +675,15 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
       sort, order:'desc', per_page:'25',page:String(page)
     }));
     if (!result.ok || !Array.isArray(result.data?.items)) continue;
-    searchPages[lane] = lane!=='community-high' && page < 4 && result.data.total_count > page*25 ? page+1 : 1;
-    lanesSucceeded.push(lane);
+    // A timed-out search can still contain useful rows. Keep those, but
+    // retry this page next round rather than silently skipping its remainder.
+    if (result.data.incomplete_results === true) {
+      incompleteLanes.push(lane);
+      searchPages[lane] = page;
+    } else {
+      searchPages[lane] = lane!=='community-high' && page < 4 && result.data.total_count > page*25 ? page+1 : 1;
+      lanesSucceeded.push(lane);
+    }
     lanes.set(lane,result.data.items.map(r=>canonicalRepo(r)).filter(Boolean));
   }
   // Interleave lanes to avoid spending the full discovery budget on a single collection/topic.
@@ -652,13 +701,22 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     !repositories.has(row.repo.id)),TRACK_SLOTS,LIMITS.trackedRepos,now).picked;
   const trackedRepoIds = new Set(tracked.map(x=>x.repo.id));
   const reposWithSkillPaths = new Set([...paths.keys()].map(key=>key.split(":")[0]));
-  const remaining = [...knownRepos.entries()].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0]));
-  const priority = remaining.slice(0,80).map(([slug])=>slug);
-  const others = remaining.slice(80).map(([slug])=>slug);
-  if (others.length) {
-    const start = Math.floor(now / (6 * HOUR)) * 100 % others.length;
-    priority.push(...others.slice(start),...others.slice(0,start));
+  // A search result may already cover a renamed repository by its stable ID.
+  const searched = new Set([...repositories.values()].map(repo=>repo.slug));
+  const renamed = new Map();
+  for (const repo of repositories.values()) {
+    const oldSlug = previous[repo.id]?.repo?.slug;
+    if (oldSlug && oldSlug !== repo.slug) {
+      searched.add(oldSlug);
+      renamed.set(oldSlug,repo.slug);
+    }
   }
+  const catalogMissAt = Object.fromEntries(Object.entries(state.catalogMissAt || {})
+    .filter(([slug,at])=>knownRepos.has(slug) && !searched.has(slug) && at > now-DAY && at <= now));
+  const available = new Map([...knownRepos].filter(([slug])=>!catalogMissAt[slug]));
+  const {anchors,rotation} = heatPriority(previous,available,now);
+  const targets = new Set([...anchors].map(slug=>renamed.get(slug) || slug));
+  const priority = [...targets,...rotation].filter(slug=>!searched.has(slug));
   const metadataRetry = Object.fromEntries(Object.entries(state.metadataRetry || {})
     .filter(([,entry])=>entry?.lastAt > now - 7*DAY));
   let metadataRecovered = 0;
@@ -670,7 +728,7 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
   const metadataLimit = Math.max(0,LIMITS.requests - (api.stats().requests || 0) - HISTORY_REQUESTS - 5*LIMITS.checksPerRun);
   const lookup = [...new Set([...due,...tracked.map(x=>x.repo.slug),...priority.slice(0,LIMITS.catalogRepos)])]
     .filter(slug=>!metadataRetry[slug] || metadataRetry[slug].nextAt <= now)
-    .filter(slug=> ![...repositories.values()].some(r=>r.slug === slug)).slice(0,metadataLimit);
+    .filter(slug=>!searched.has(slug)).slice(0,metadataLimit);
   const unavailable = new Set();
   await mapBounded(lookup,4,async slug => {
     const raw = await api.json('/repos/' + slug);
@@ -690,6 +748,9 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     else unavailable.add(slug);
   });
 
+  // Give missing, renamed or archived catalog slugs a day off. Transient
+  // failures still go through the existing, much shorter retry schedule.
+  for (const slug of unavailable) if (knownRepos.has(slug)) catalogMissAt[slug]=now;
   // A recovered published snapshot is also evidence that a path was already known.
   const repoBySlug = new Map([...repositories.values()].map(repo=>[repo.slug,repo]));
   for (const card of old?.items || []) {
@@ -742,7 +803,7 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
       starTimes[repo.slug] = new Date(observe).toISOString();
     }
     // Avoid presenting data for archived/missing projects and label prior samples as such.
-    if (!checked || now-checked > 10*DAY || now-observe > 3*DAY) continue;
+    if (!recommendationEligible(row,now)) continue;
     const day1 = growthFor(points,now), days7 = growthFor(points,now,7*DAY);
     const entry = row.entries?.filter(v=>v.recognizedLicense).sort((a,b)=>priorityEntry(a,b,now))[0];
     // Confirmed licensing is a recommendation gate. Missing licenses never imply permission.
@@ -765,7 +826,7 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
   }
   const quality = { documented:0, practical:0, needsValidation:0 };
   for (const item of entries) quality[item.qualityTier]++;
-  const ranked = entries.sort((a,b)=>(b.growth || 0)-(a.growth || 0) ||
+  const ranked = entries.sort((a,b)=>growthRate(b)-growthRate(a) ||
     Number(b.qualityTier === 'practical') - Number(a.qualityTier === 'practical') || b.stars-a.stars);
   const history = await attachStarHistory(api,ranked,currentState,now);
   const shown = Object.fromEntries(Object.entries(state.shown || {}).filter(([,time])=>time>now-7*DAY && time<=now));
@@ -782,6 +843,7 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
     retryPending:backlog.filter(r=>r.checkpoint.attempt>0).length+Object.keys(metadataRetry).length,
     pendingSkillPaths:backlog.reduce((n,r)=>n+(r.checkpoint.pending?.length || 0)+
       Math.max(0,(r.checkpoint.totalPaths || 0)-(r.checkpoint.nextPath || 0)),0), discoveryLanes:lanesSucceeded.length, totalLanes:QUERIES.length, repositoriesSampled:sampled.size,
+    incompleteLanes, heatTargets:targets.size, heatResampled:[...targets].filter(slug=>repoBySlug.has(slug)).length,
     catalogRepositories:knownRepos.size, repositoriesInspected:newAndOld.length-cacheHits, cachedChecks:cacheHits,
     limitedPathChecks:checksLimited, failedChecks:checksFailed, checkedEntries:entries.length, baselines24h, baselines7d,
     risingMode:'repository_net_stars', minimumGrowth:'24h±4h, max(5,ceil(sqrt(priorStars)/4))', history, quality };
@@ -790,7 +852,7 @@ export async function collectRadar({ token, catalog, state, old, now = Date.now(
   if (status === 'stale' && old?.sampledAt) {
     return { state:{...state,metadataRetry}, output:{ ...old, status:'stale', attemptedAt:output.sampledAt, coverage } };
   }
-  const nextState = {...state,version:1,repositories:currentState,metadataRetry,firstSeenBySkill,searchPages,shown};
+  const nextState = {...state,version:1,repositories:currentState,metadataRetry,catalogMissAt,firstSeenBySkill,searchPages,shown};
   if (!picked.length && old?.items?.length) {
     return {state:nextState,
       output:{...old,status:'stale',attemptedAt:output.sampledAt,coverage}};

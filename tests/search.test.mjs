@@ -152,3 +152,64 @@ test('broad searches offer stage filters with matching counts', () => {
     }
   }
 });
+
+// Same catalog and scorer as the discovery page and workflow picker.
+// A correct result buried below generic matches does not pass.
+const spokenRequests = [
+  [/^lark-workflow-meeting-summary$/, ['把开会说的重点捋捋，标清楚谁来跟进','会上大家拍板的事给我列一下','大伙开完会能不能把分工和截止日整理出来']],
+  [/^(?:transcribe|azure-speech-to-text)$/, ['把这段采访一字不漏打出来','音频里的话帮我变成逐字稿']],
+  [/^humanizer-zh$/, ['这段文案一眼就是AI写的，润得自然点','我的稿子太像机器写的了，改改','帮我把套话空话捋掉']],
+  [/^(?:frontend-design|design-taste-frontend|ui-ux-pro-max)$/, ['这个网页丑得很能帮我换个样子不']],
+  [/^(?:frontend-design|image-to-code)$/, ['照着这个截图做个网站','把这个图还原成网页']],
+  [/^smart-charts$/, ['把这堆数据画个折线图','把最近一年的销量做成柱状图']],
+  [/^(?:video-prompt-reverse|video-to-prompt)$/, ['把这个短片的咒语倒出来','能照这个片子拆一下它是咋生成的吗']],
+  [/^xlsx$/, ['把表里重复的行清一清','预算表去重','有几个订单表，每个订单编号只想留一次','客户表按手机号只保留一条']]
+];
+const misspelledNames = [
+  [/^remotion/,['remotoin']], [/blender/,['blener']], [/^humanizer-zh$/,['humanzier-zh']],
+  [/^ppt-master$/,['ppr-master','ppt-mster']], [/^frontend-design$/,['frontedn-desgin','fronend design']],
+  [/^figma$/,['figam']], [/^playwright/,['playwirght']], [/^unreal-engine/,['unreal engnie']]
+];
+test('spoken requests and misspellings work with and without deferred catalog descriptions', () => {
+  try {
+    for (const full of [false,true]) {
+      if (full) vm.runInContext(readSite('catalog-search-data.js'),context);
+      for (const [expected,queries] of [...spokenRequests,...misspelledNames]) for (const q of queries) {
+        assert.match(rank(catalog,q)[0]?.name || '',expected,q);
+      }
+    }
+  } finally {
+    context.ScoutSearch.setOriginalDescriptions({});
+  }
+});
+
+test('does not correct exact names, links, ambiguous spellings or unrelated text', () => {
+  const known={name:'figam',titleZh:'用户自定义名称'};
+  assert.equal(rank([known,...catalog],'figam')[0],known);
+  assert.equal(rank(catalog,'PPTMaster')[0]?.name,'ppt-master');
+  assert.equal(rank(catalog,'humanizerzh')[0]?.name,'humanizer-zh');
+  assert.equal(rank([{name:'plank'},{name:'plant'}],'planx').length,0);
+  for (const q of ['https://github.com/not-present/ppt-mster','zzzttt','今晚上想吃面','今天火星北极的降雪量']) {
+    assert.equal(rank(catalog,q).length,0,q);
+    assert.equal(needsClarification(q),false,q);
+  }
+  for (const q of ['你帮我想想做啥好','做点好看的','能帮我处理一下吗']) {
+    assert.equal(rank(catalog,q).length,0,q);
+    assert.equal(needsClarification(q),true,q);
+  }
+});
+
+test('similar wording distinguishes different deliverables and broad topics', () => {
+  for (const [query,task] of [
+    ['想去掉网页上的 AI 味','web-visual'],['把网页里的文案去掉 AI 味','natural-writing'],
+    ['给视屏加字幕','video-captions'],['游戏策话','game-design'],['成片反推提示词','reference-video'],
+    ['想把手机拍的图里文字扒下来','scan-text'],['照着网页截图还原成网站','web-from-image'],
+    ['开会录音做成文字版','audio-transcript'],['开会录音整理成决定和待办','meeting-actions']
+  ]) assert.equal(context.ScoutSearch.taskId(query),task,query);
+  assert.notEqual(context.ScoutSearch.taskId('识别柱状图并提取数据'),'chart-data');
+  assert.notEqual(context.ScoutSearch.taskId('做个网页截图工具'),'web-from-image');
+  const broad='想做点视频';
+  assert.ok(directions(rank(catalog,broad),broad).some(row=>row.label==='视频剪辑'));
+  const charts=rank(catalog,'销量做张趋势图');
+  assert.ok(!charts.some(row=>/^(?:charter|mermaid|drawio-skill)$/.test(row.name)));
+});

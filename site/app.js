@@ -367,7 +367,10 @@ async function readLatestRadar(url,previous) {
   };
   const pages = await fetchWithDeadline(url).catch(()=>null);
   const sampled = usableSample(pages?.sampledAt);
-  if (pages && Date.now()-sampled < RADAR_STALE_MS && sampled >= usableSample(previous?.sampledAt)) return pages;
+  // A cached Pages response may lag behind a successful half-hourly run.
+  // Check the saved copy after one missed cycle plus a 15 min grace period.
+  if (pages && pages.status !== 'stale' && Date.now()-sampled < Math.min(RADAR_STALE_MS,45*60*1000) &&
+      sampled >= usableSample(previous?.sampledAt)) return pages;
   const mirror = await fetchWithDeadline('https://raw.githubusercontent.com/Hans576/shiji-skill-scout-pages/main/site/data/radar.json').catch(()=>null);
   if (mirror && (!pages || usableSample(mirror.sampledAt)>sampled)) return mirror;
   if (pages) return pages;
@@ -1065,7 +1068,8 @@ function checkedDelta(raw, stars) {
   if (!raw || !Number.isSafeInteger(raw.growth) || !Number.isSafeInteger(raw.baseStars) ||
       raw.baseStars < 0 || raw.baseStars + raw.growth !== stars ||
       !Number.isFinite(raw.hours) || raw.hours < 20 || raw.hours > 28) return null;
-  return {growth:raw.growth, baseStars:raw.baseStars, hours:raw.hours, aboveThreshold:raw.aboveThreshold === true};
+  const threshold = Math.max(5, Math.ceil(Math.sqrt(raw.baseStars)/4));
+  return {growth:raw.growth, baseStars:raw.baseStars, hours:raw.hours, aboveThreshold:raw.aboveThreshold === true && raw.growth >= threshold};
 }
 
 function renderDailyStars(history, expanded = false) {
@@ -1128,7 +1132,9 @@ function normalizeRadarItem(raw, at, growthEnabled) {
   const generated = reviewed?.prompt ? null : globalThis.ScoutLiveGithub?.suggestCopy?.({...raw,entryPath:path});
   const knownSummary = known?.summaryClean;
   const rawSummary = typeof raw.summaryClean === 'string' ? raw.summaryClean.trim().slice(0,350) : '';
-  const delta24h = growthEnabled ? checkedDelta(raw.delta24h,raw.stars) : null;
+  const measuredAt = usableSample(raw.starsSampledAt);
+  const delta24h = growthEnabled && measuredAt && measuredAt === usableSample(at)
+    ? checkedDelta(raw.delta24h,raw.stars) : null;
   const details = Object.fromEntries(SKILL_USAGE_FIELDS.map(([key])=>key)
     .filter(key=>typeof raw.details?.[key] === 'string').map(key=>[key,raw.details[key].trim().slice(0,520)]));
   const prompt = [known?.usageTip,raw.usageTip].map(value=>normalizeSkillPrompt(value).slice(0,350)).find(isSpecificSkillPrompt) || '';
@@ -1462,7 +1468,7 @@ function risingRadarRows() {
   const now = Date.now();
   const rows = radarActiveItems().filter(rankableRadarSkill).flatMap(card => {
     const then = usableSample(card._radarSampledAt);
-    const day = card.delta24h;
+    const day = then && usableSample(card._starSampledAt) === then && checkedDelta(card.delta24h,card.stars);
     const week = checkedDailyHistory(card.starHistory);
     if (day?.aboveThreshold && day.growth > 0 && then && now - then <= 48 * 60 * 60 * 1000) {
       return [{card, growth:{label: Number(day.hours.toFixed(1)) + ' 小时净增', count:day.growth},
@@ -1785,6 +1791,12 @@ function loadSearchDescriptions() {
 function suggestPlan(query) {
   const text = query.replace(/\s/g,'').toLowerCase();
   if (!text || /https?:|不想做|不需要工作流|只要|只需要|只想|不要做/.test(text)) return null;
+  // A finished clip can be the input of a single task. Do not inject a
+  // production workflow ahead of the matching tool, even after lazy loading.
+  const task = globalThis.ScoutSearch?.taskId(query);
+  if (task === 'reference-video' || /(?:反推|倒推|逆推|拆解).{0,16}(?:提示词|镜头|拍法)/.test(text)) return null;
+  if (['video-edit','video-cleanup','video-captions','video-storyboard','script-to-speech','audio-transcript'].includes(task) &&
+      !/整套|全流程|从.{1,12}到.{0,10}(?:成片|出片|发布)|一条龙/.test(text)) return null;
   let id, result, prepare;
   if (/漫剧|短剧|成片|出片|做.{0,6}短视频|剧本.{0,10}视频/.test(text) &&
       (!/剪口误|去停顿|加字幕|只做分镜|反推/.test(text) && (!/分镜|剧本创作/.test(text) || /成片|出片|流程/.test(text)))) {
@@ -2042,6 +2054,8 @@ function render(skipStarRefresh = false) {
         'pdf-to-sheet':'分两步完成，先从 PDF 提取表格，再由 Excel 工具生成工作簿。',
         'game-design':'优先找写玩法规则和胜负条件的工具。', 'level-design':'优先找能安排关卡路线、检查卡关的工具。',
         'web-game':'优先找能在浏览器里试玩的游戏工具。',
+        'reference-video':'优先找能按镜头拆解参考视频、还原提示词的工具。',
+        'scan-text':'如果手里是照片，先存成 PDF，再识别文字。手写内容请对照原图核对。',
         'video-storyboard':'优先找能把剧本拆成镜头的工具。',
         'video-cleanup':'优先找会处理口误和停顿的工具。', 'video-captions':'优先找能对齐时间并生成字幕的工具。',
         'editable-slides':'优先找能交付可编辑演示文稿的工具。', 'natural-writing':'优先找能保留原意、去掉套话的中文改稿工具。'

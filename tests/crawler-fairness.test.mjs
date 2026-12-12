@@ -74,6 +74,25 @@ function apiFor({slug='team/tools',paths=['a'],revision=1,count=1}={}) {
 }
 const run=(api,time=now,state={},old=null,catalog={skills:[]})=>collectRadar({catalog,api,now:time,state,old});
 
+test('an incomplete GitHub response keeps valid hits but retries the page and reports partial coverage',async()=>{
+  const api=apiFor({count:100});
+  const fetch=api.json;
+  api.json=async route=>{
+    const result=await fetch(route);
+    if (route.startsWith('/search') && route.includes('claude-skills')) result.data.incomplete_results=true;
+    return result;
+  };
+  const first=await run(api,now,{searchPages:{'community-active':2}});
+  assert.equal(first.output.status,'partial');
+  assert.equal(first.output.coverage.discoveryLanes,5);
+  assert.deepEqual(first.output.coverage.incompleteLanes,['community-active']);
+  assert.equal(first.output.items[0].repo,'team/tools');
+  assert.equal(first.state.searchPages['community-active'],2);
+  const next=await run(apiFor({count:100}),now+1800000,first.state,first.output);
+  assert.equal(next.state.searchPages['community-active'],3);
+  assert.equal(next.output.coverage.discoveryLanes,6);
+});
+
 test('discovery is per repo id and path, survives push, rename and repo cache eviction, and ignores re-check times',async()=>{
   const first = await run(apiFor({count:100}));
   assert.equal(first.output.items[0].firstDiscoveredAt,iso(now));

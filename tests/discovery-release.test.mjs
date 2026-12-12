@@ -53,6 +53,8 @@ test('radar uses Pages first, recovers from errors, ignores older mirrors and pr
   const old={...fresh,sampledAt:new Date(now-7200000).toISOString()};
   for(const [primary,mirror,expected,count] of [
     [fresh,old,fresh,1],[old,fresh,fresh,2],[old,{...old,sampledAt:new Date(now-8000000).toISOString()},old,2],
+    [{...fresh,status:'stale',sampledAt:new Date(now-600000).toISOString()},fresh,fresh,2],
+    [{...fresh,sampledAt:new Date(now-3000000).toISOString()},fresh,fresh,2],
     [null,fresh,fresh,2],[{...fresh,items:[]},fresh,fresh,2],[null,null,null,2]
   ]){
     const calls=[];
@@ -99,6 +101,13 @@ test('published and browser examples cover illustrated, game and office tasks wi
     ['directing-stickman-videos','Turn notes into stick figure animated videos.',/火柴人.*MP4/],
     ['wechat-article-video-download','Save an embedded video from a public article.',/第 2 个视频.*MP4/],
     ['threejs-aaa-graphics-builder','Improve browser game lighting and shadows.',/Three\.js.*阴影/],
+    ['1688-api','1688.com API for bulk offers',/单价.*库存/],
+    ['3d-asset-production','Clean up an asset before handoff.',/扫描模型.*尺寸/],
+    ['agents','Build voice AI agents with ElevenLabs.',/语音助手.*转人工/],
+    ['chisle','Enable Chisle mode for concise coding.',/最少的代码/],
+    ['eval-creator-ci','Automated regressions for assistant replies.',/复测.*失败/],
+    ['ue-async-threading','Move calculations off the game thread.',/UE5.*主线程/],
+    ['release','正式发布：候选矩阵 → beta/main 同步 → annotated tag → 稳定 GitHub Release',/发布前.*先不改动/],
     ['hylo-setup','Walk through setup in chat.',/继续设置 Hylo/],
     ['clinical-evidence-reviewer','Compare evidence about a dental treatment.',/牙线.*证据局限/],
     ['skill-optimization','Optimizes skill file quality.',/SKILL\.md.*修改稿/],
@@ -113,7 +122,7 @@ test('published and browser examples cover illustrated, game and office tasks wi
     assert.ok(valid(copy.prompt) && copy.input && copy.output,name);
     assert.ok(copy.title.length<=12 && copy.input.length<=15 && copy.output.length<=15,name);
   }
-  for(const name of ['mochi','platform-picker','oil-visual','clinical-evidence-reviewer']){
+  for(const name of ['mochi','platform-picker','oil-visual','clinical-evidence-reviewer','agents','release']){
     assert.equal(suggest(name,'Unrelated service without documented examples.').method,'trial',name);
   }
 });

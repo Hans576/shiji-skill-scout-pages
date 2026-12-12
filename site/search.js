@@ -7,6 +7,12 @@
   // Keep the original query for exact names, repositories and file links.
   const taskWording = text => text
     .replace(/([\p{Script=Han}])\s+(?=\p{Script=Han})/gu,'$1')
+    .replace(/(?:咋|如何)(?:样)?生成的/g,'怎么生成的')
+    .replace(/(?:影片|片子|小视频|视屏)/g,'视频')
+    .replace(/(?:游系|游戯|游戏)策[话划]/g,'游戏策划')
+    .replace(/咒语/g,'提示词')
+    .replace(/(?:不像人写|像平时说话|像真人写|全是套话)/g,'去ai味')
+    .replace(/(?:嗯+[啊呃]+|口头语|说错的地方)/g,'口头禅')
     .replace(/(?:去(?:掉|除)?|消除|降低|减少|改掉|淡化)\s*(?:ai|机器|人机)\s*(?:味道?|感|腔|痕迹)/g,'去ai味')
     .replace(/(?:能改的|还能改的|可改的|可以修改的|能修改的|可二次编辑的)/g,'可编辑的');
   const hasHan = text => /\p{Script=Han}/u.test(text);
@@ -104,11 +110,11 @@
     { id:'web-game', request:[/网页|web\b|浏览器|h5|html5|在线小游戏|线上小游戏|点开.{0,4}就能玩/,/游戏|game/], exclude:/素材|配音|广告|测试|音效|关卡设计|玩法设计/,
       stages:[/可玩的.{0,10}网页游戏|做网页.{0,8}游戏|浏览器.{0,8}游戏|浏览器.{0,8}玩的.{0,8}游戏|(?:web|browser) games?\b/,
         /(?:phaser|three js|html5|webgl).{0,22}(?:游戏|game)/] },
-    { id:'scan-text', request:[/扫描|扫(?:成|描|出来|给)|纸质|(?:手机|相机)拍|照片.{0,8}pdf|pdf.{0,12}照片|ocr/,
-        /识别|ocr|分辨.{0,8}字|选.{0,3}字|框不住字|(?:抠|抽|提取).{0,5}(?:字|文本)|字.{0,5}(?:抠|抽)|(?:文字|字).{0,10}(?:复制|查找|搜索|检索)|转.{0,5}(?:文字|文本)|(?:可|全文)(?:搜索|检索)/],
+    { id:'scan-text', request:[/扫描|扫(?:成|描|出来|给)|纸质|(?:手机|相机)拍|图片|照片|截图|图里|图中|ocr/,
+        /扫描件?识别|识别.{0,6}(?:文字|文本|字|扫描件)|ocr|分辨.{0,8}字|选.{0,3}字|框不住字|(?:抠|抽|提取|扒).{0,5}(?:字|文本)|字.{0,5}(?:抠|抽|扒)|(?:文字|字).{0,10}(?:复制|查找|搜索|检索)|转.{0,5}(?:文字|文本)|(?:可|全文)(?:搜索|检索)/],
       evidence:/\bocr\b|扫描.{0,10}(?:识别|文字)|识别.{0,10}(?:扫描|图像文字)|图片转(?:文字|文本)/, names:['pdf'] },
-    { id:'sheet-cleanup', request:[/excel|xlsx|csv|工作簿|工作表|表格|订单表|销售表|电子表|合.{0,5}一张表|拼.{0,5}一张表/,
-        /去重|重复.{0,8}(?:去掉|留一|删除|只留)|(?:同个|同一|相同).{0,8}(?:编号|订单号|记录).{0,10}(?:留|删)|合并|汇总|合到|[拼叠].{0,6}(?:一起|一张|一份)|归.{0,5}一份|清洗|清理/],
+    { id:'sheet-cleanup', request:[/excel|xlsx|csv|工作簿|工作表|表格|(?:订单|销售|预算|明细|客户|库存|电子|这张|那张|几张|张)表|表[中里内]|重复[的]?行|合.{0,5}一张表|拼.{0,5}一张表/,
+        /去重|重复.{0,8}(?:去掉|留一|删|只留|清|剔除|合成)|(?:去掉|删|清掉|剔除|移除).{0,8}重复|(?:同个|同一|相同).{0,8}(?:编号|订单号|记录).{0,10}(?:留|删)|(?:每个?|按).{0,8}(?:编号|订单号|单号|手机号|客户|用户|邮箱|记录|条码|商品).{0,10}(?:保?留|出现|算|记)(?:一|1)(?:条|次|行|份|个)|合并|汇总|合到|[拼叠].{0,6}(?:一起|一张|一份)|归.{0,5}一份|清洗|清理/],
       evidence:/\b(?:xlsx|spreadsheet)\b|(?:excel|表格|工作簿).{0,18}(?:清理|清洗|合并|汇总|去重)|(?:清理|清洗|合并|汇总|去重).{0,12}(?:表格|工作表|数据)/, names:['xlsx'] },
     { id:'word-revisions', request:[/\bword\b|\bdocx\b|合同|文档/,
         /修订|批注|留痕|审阅模式|(?:接受|拒绝).{0,14}(?:改动|修改|修订)|改了.{0,6}(?:哪|什么)|(?:改动|修改).{0,8}(?:留|标红|看)|tracked changes?/],
@@ -120,14 +126,17 @@
     { id:'release-notes', request:[/\bgit\b|提交|改动记录|变更记录|commits?|发版|版本更新|更新日志/,
         /更新日志|发布(?:说明|公告)|版本.{0,14}(?:说明|公告|新增|修了)|(?:新增|新功能).{0,14}(?:修复|修了)|changelog|release notes/],
       evidence:/changelog|release notes|更新日志|发布说明/, names:['changelog-generator','changelog-gen'] },
-    { id:'reference-video', request: /(?:视频|短片|分镜|镜头|video).*(?:反推|拆解|还原|逆推|怎么生成|仿拍|复刻|reverse.?prompt)|(?:反推|逆推|逆向|仿拍|复刻|还原).*(?:参考片|参考视频|视频|短片|镜头)|video to prompt|video prompt reverse|(?:参考视频|参考片|看完视频|已有的视频|这段视频|现成的视频).*(?:提示词|prompt)|(?:提取|推测|倒推|推断|识别|拆解|分析|还原).{0,10}(?:视频|短片|镜头).{0,12}(?:提示词|提示语|prompt)|(?:视频|短片|镜头).{0,8}(?:转成|转为|转|提取|抽取|倒推|推断).{0,4}(?:提示词|提示语|prompt)/,
+    { id:'reference-video', request: /(?:视频|成片|参考片|短片|分镜|镜头|video).*(?:反推|倒推|拆解|反拆|还原|逆推|怎么生成|仿拍|复刻|reverse.?prompt)|(?:反推|倒推|逆推|逆向|仿拍|复刻|还原).*(?:参考片|成片|视频|短片|镜头)|video to prompt|video prompt reverse|(?:参考视频|参考片|看完视频|已有的(?:成片|视频)|这[段条个](?:短片|视频|成片)|现成的视频).*(?:提示词|提示语|prompt)|(?:提取|推测|倒推|推断|识别|拆解|分析|还原).{0,10}(?:视频|成片|短片|镜头).{0,12}(?:提示词|提示语|prompt)|(?:视频|短片|成片|镜头).{0,8}(?:转成|转为|转|提取|抽取|倒推|推断).{0,4}(?:提示词|提示语|prompt)/,
       evidence: /video prompt reverse|video to prompt|reverse (?:video )?prompt|参考视频.{0,24}(?:反推|拆解|还原|抽取|风格模板)|(?:反推|还原|重建).{0,12}(?:提示词|镜头规格)|(?:仿拍|复刻).{0,8}(?:分镜|视频风格)/,
       names:['video-prompt-reverse','video-to-prompt'], sources:['novoads/agent-skills/analyze-video'] },
     { id:'lark-board',request:/(?:飞书|lark|feishu).*(?:画板|白板|whiteboard|流程图|架构图|思维导图)|(?:画板|白板|whiteboard).*(?:飞书|lark|feishu)/,
       evidence:/(?:lark|feishu|飞书).{0,15}(?:白板|画板|whiteboard)|(?:白板|画板|whiteboard).{0,12}(?:飞书|lark|feishu)/,
       names:['lark-whiteboard','beautiful-feishu-whiteboard','design-lark-chart'] },
-    { id:'chart-data',request:/(?:excel|xlsx|数据|表格).{0,30}(?:图表|交互图|统计图|可视化)|(?:画图表|统计图|图表).{0,15}(?:excel|表格)/,
-      evidence:/smart charts|chart|图表|可视化|可视报告/,names:['smart-charts']},
+    { id:'chart-data',request:/(?:excel|xlsx|数据|表格).{0,30}(?:图表|交互图|统计图|可视化)|(?:画图表|统计图|图表).{0,15}(?:excel|表格)|(?:折线|柱状|柱形|条形|散点|直方|饼状?|环形|雷达|箱线|堆叠柱|趋势|面积)图/,
+      exclude:/识别|读懂|解读|反推|提取数据|转成表格/,
+      stages:[/^smart charts\b|表格.{0,9}交互图表/,
+        /^(?:chart visualization|dataviz)\b|(?:数据表?|统计).{0,10}(?:图表|挑图|绘图|可视化)|(?:图表|可视化).{0,8}(?:表格数据|统计数据)/,
+        /(?:折线|柱状|柱形|条形|散点|直方|饼状?|趋势)图|^(?:d3 visualization|xlsx)\b/ ]},
     { id:'edit-slides', request:[/pptx?|幻灯片|演示文稿|演示稿|slides|powerpoint/,/现有|已有|现成|原来|改一下|修订|(?<!二次|可以|后续|能|可)修改|改[这下个]|换模板|演讲者备注|调整.{0,6}(?:页面|排版)|编辑这/],
       exclude:/可修改|能修改|还能改|继续修改|以后修改|做成|生成|制作|可编辑/,
       stages:[/改现有ppt|修改已有|修订后的\s*ppt|编辑现有|edit existing (?:slides|presentations)/,
@@ -138,13 +147,14 @@
       stages:[/(?:大纲|提案|文案|素材).{0,18}可(?:编辑|修改)\s*(?:ppt|幻灯片)|原生可编辑ppt|(?:create|generate) editable (?:slides|presentations)/,
         /(?:可编辑|可修改|原生).{0,12}(?:ppt|演示文稿|幻灯片)|(?:ppt|幻灯片).{0,12}(?:可编辑|可修改)|制作演示文稿|演示文稿生成/,
         /(?:做新|生成|制作|创建).{0,8}(?:ppt|演示文稿|幻灯片)|^pptx\b/] },
-    { id:'natural-writing',request:/去\s*(?:ai|机器)\s*味|不像(?:ai|机器)|(?:文章|文字|文案|稿子|公众号稿|写得|语气).{0,26}(?:人话|像人|自然一点|自然一些|生硬|机械感|真人|不.{0,4}像机器人)|(?:机器|人机)感|(?:去除|消除|减少|降低|改掉|删掉).{0,14}(?:机器|ai).{0,8}(?:痕迹|语气|腔|感)/,
+    { id:'natural-writing',request:/去\s*(?:ai|机器)\s*味|不像(?:ai|机器)|(?:文章|文字|文案|稿子|稿件|初稿|公众号稿|写得|语气).{0,26}(?:人话|像人|自然一?点|自然一些|生硬|机械感|真人|(?:像|就是)\s*(?:ai|机器人?)\s*写)|(?:机器|人机)感|(?:去除|消除|减少|降低|改掉|删掉).{0,14}(?:机器|ai).{0,8}(?:痕迹|语气|腔|感)|(?:去|删|改|剔除|少).{0,6}(?:套话|空话)|(?:套话|空话).{0,6}(?:去掉|删|改|太多|掉)/,
+      exclude:/^(?!.*(?:文案|稿子|文章|文字|段话)).*(?:网页|网站|界面|页面|官网|前端)/,
       stages:[/^humanizer zh\b|中文.{0,14}(?:去\s*ai\s*味|ai腔|改得自然)/,
         /^humanizer\b|去机器味|去\s*ai\s*味|重写带ai腔|摆脱模板化/,/humaniz|自然表达/]},
     { id:'web-motion',request:[/站点|网站|页面|网页|界面|前端|frontend|website/,/动效|动感|按钮.{0,8}(?:反馈|动画)|页面切换|转场|微交互|motion|animation/],
       evidence:/ui animation|motion framer|css animation|page transition|web animation|微交互|网页动效|页面过渡|交互动效|状态过渡|界面.{0,8}(?:动效|动画)|按钮.{0,8}(?:反馈|动效)/,
       names:['web-animation-design','ui-animation','motion-framer','css-animation-skill'] },
-    { id:'meeting-actions',request:[/会议|开会|会后|meeting/,/纪要|待办|行动|决定|谁.{0,6}做什么|录音.{0,10}(?:整理|总结)|(?:整理|总结).{0,10}录音/],
+    { id:'meeting-actions',request:[/会议|开完?会|会后|会上|例会|周会|晨会|早会|碰头会|meeting/,/纪要|待办|行动|决定|决议|拍板|分工|跟进|负责人|谁.{0,6}(?:做什么|负责|来做|干啥)|整理.{0,8}要点|总结.{0,8}重点|录音.{0,10}(?:整理|总结)|(?:整理|总结).{0,10}录音/],
       evidence:/meeting (?:summary|minutes|notes)|会议.{0,8}(?:纪要|摘要|决定|小结|待办)|纪要.{0,12}(?:行动|待办|决定)/,
       recorded:{
         request:/录音|音频|audio recording|recorded meeting/,
@@ -157,7 +167,7 @@
       stages:[/剪出.{0,8}字幕成片|剪辑.{0,10}导出成片|剪好带字幕的视频|剪辑.{0,10}字幕.{0,6}(?:导出|渲染)/,
         /口播原片剪成|口播剪辑|口播可删片段|剪辑原视频|多素材视频剪辑|video editor/,
         /给成片加同步字幕|给短片叠可读字幕/] },
-    { id:'video-cleanup',request:[/口播|录音|讲话|视频|对话|访谈|剪|删掉口误|去掉口误/,/口误|停顿|口头禅|重复|废话|静音片段|卡顿/],
+    { id:'video-cleanup',request:[/口播|录音|讲话|视频|对话|访谈|讲解|剪|删掉口误|去掉口误/,/口误|停顿|口头禅|重复|废话|静音片段|卡顿/],
       stages:[/口播可删片段|口误.{0,8}停顿|口播.{0,10}删减|filler words/,/口播.{0,8}剪|剪.{0,8}口播|视频剪辑/] },
     { id:'video-captions',request:[/视频|短片|成片|口播|画面|video/,/字幕|文字.{0,12}(?:显示|同步)|(?:屏幕|画面).{0,12}(?:文字|台词)|captions?|subtitles?/],
       evidence:/captions overlay|(?:视频|字幕).{0,12}(?:加字幕|叠加字幕|生成字幕|合成进视频|合成字幕)|自动字幕|给.{0,12}加字幕|subtitle/,
@@ -176,12 +186,17 @@
     { id:'industry-outlook',request:[/行业|市场|赛道|产业|industry|market/,/走势|趋势|前景|走向|未来.{0,8}(?:怎么|如何|发展|变化|走)|预测|forecast|outlook/],
       evidence:/行业.{0,12}(?:趋势|研究|走向|预测)|市场.{0,12}(?:趋势|研究|预测)|竞争格局|统计建模|预测模型|行业研究|market trend|market research|forecast|industry research/,
       names:['data-scientist','company-cfo','competitive-landscape'] },
-    { id:'web-visual',request:/(?:网页|网站|页面|界面|官网).{0,16}(?:好看|高级|漂亮|美观|视觉|变好|效果.*好|美化|质感)|(?:美化|优化排版|好看|漂亮|美观|质感).{0,10}(?:网页|网站|界面|官网)/,
+    { id:'web-from-image',request:[/截图|参考图|设计图|设计稿|图片|这个图|这张图|图里|图中|这个画面/,/网页|页面|网站|前端|html|react|代码/,/还原|照着|仿[照制]|复刻|实现|(?:做|生成).{0,6}(?:网页|网站|前端|页面|代码)|转[为成]?代码/],
+      exclude:/(?:网页|页面).{0,6}(?:转成|生成|保存).{0,4}(?:图片|截图)|(?:做[个成出]|实现).{0,6}(?:网页|页面)截图/,
+      stages:[/^(?:image to code|screenshot to code)\b|参考图.{0,8}(?:网页|前端)|截图.{0,8}(?:转代码|还原网页)/,/设计.{0,8}网页|网页.{0,8}设计|前端页面/] },
+    { id:'web-visual',request:/(?:网页|网站|页面|界面|官网).{0,16}(?:好看|高级|漂亮|美观|视觉|变好|效果.*好|美化|质感|太土|丑|改版|换个样子|排版|设计感|一眼\s*ai|ai\s*味)|(?:美化|优化排版|好看|漂亮|美观|质感|一眼\s*ai|ai\s*味).{0,10}(?:网页|网站|界面|官网)/,
       evidence:/frontend design|web design|设计.{0,10}(?:页面|网页|界面)|(?:页面|网页|界面).{0,10}(?:排版|视觉|设计)/,names:['design-taste-frontend','frontend-design','ui-ux-pro-max'] },
     { id:'software-analysis',request:/逆向一切|逆向工程|反编译|(?:软件|程序|安装包).{0,18}(?:逆向|反编译|怎样实现|怎么实现|怎么做的)|reverse engineering|decompile/,
       evidence:/软件.{0,8}逆向|程序.{0,8}逆向|(?:reverse engineer|逆向).{0,18}(?:software|firmware|binary|软件|程序|固件)|反编译|decompile|binary analysis/,names:['reverse-engineer-anything'] },
-    { id:'audio-transcript',request:/(?:录音|语音|音频).{0,24}(?:转写|转成文字|转为文本|变成.{0,8}文本|转文字|听写|转录)|(?:音转文|语音转文字)|(?:audio|speech) to text/,
-      evidence:/transcrib|transcript|speech to text|转写|转录|转文字|转成.{0,10}(?:字幕|文本|文字)/,names:['transcribe'] }
+    { id:'audio-transcript',request:/(?:录音|语音|音频|采访|访谈|播客|视频|讲话).{0,26}(?:转写|(?:转[成为]?|变成|做成|整理成).{0,6}(?:文字|文本)|逐字[稿记]|听写|转录|一字不漏|写下来|(?:说的|话).{0,6}打出来)|(?:转写|转录|听写).{0,8}(?:录音|语音|音频|采访|访谈|播客)|提取.{0,6}(?:视频|音频|录音).{0,6}(?:原话|台词)|音转文|语音转文字|(?:audio|speech) to text/,
+      stages:[/^(?:transcribe|azure speech to text|whisper)\b|转成逐字稿/,
+        /逐字稿|(?:音频|录音|语音).{0,8}(?:转写|转文字|转成文字|转录)/,
+        /transcrib|transcript|speech to text|转写|转录|转文字|转成.{0,10}(?:字幕|文本|文字)/] }
   ];
   const modelEvidence = {
     '三维模型': /blender|3d (?:model|mesh|asset)|三维.{0,6}(?:资产|模型|建模)|3d.{0,5}(?:建模|资产)/,
@@ -336,7 +351,7 @@
     const wording=taskWording(q), phraseQ=phrase(wording), direct=identity(q), unframed=trimFrame(wording);
     const broad=/^(?:建模|模型|models?|modeling|modelling)$/.test(unframed);
     const model=broad?null:modelSpecific.find(([re])=>re.test(phraseQ));
-    const topicText = unframed.replace(/^(?:(?:弄|搞|处理|整理)(?:一下|下|一个|个|一点|点)?\s*)+/, '')
+    const topicText = unframed.replace(/^(?:(?:弄|搞|处理|整理)(?:一下|下|一个|个|一点|点)?\s*)+/, '').replace(/^(?:一点|点|一些|些|一份)/,'')
       .replace(/(?:方面|相关)(?:的)?(?:东西|工具|skill)?$/, '');
     const topic = broadTopics.find(([pattern])=>pattern.test(topicText))?.[1];
     const task=tasks.find(x=>[].concat(x.request).every(pattern=>pattern.test(phraseQ)) && !x.exclude?.test(phraseQ));
@@ -377,6 +392,7 @@
   function exactScore(doc, plan) {
     if (plan.direct) return matchUrl(doc,plan.direct);
     if (doc.rawName===plan.q || doc.id===plan.q || doc.name===plan.exactText) return 300;
+    if (/^[a-z][a-z0-9]{5,63}$/.test(plan.q) && doc.name.replace(/ /g,'')===plan.q) return 280;
     if (/^[a-z\d.+-]+$/.test(plan.q) && doc.identities.some(row=>!row.path && row.repo?.endsWith('/'+plan.q))) return 270;
     if (doc.titles.includes(plan.exactText)) return 240;
     if (doc.variantNames.includes(plan.exactText)) return 220;
@@ -472,10 +488,55 @@
       Number(plan.topic.some(label=>matchesTopic(skill,label))) * 80 : !plan.direct ? scoreEvidence(doc,plan,values,frequencies,size,stage) : 0) : 1}));
   }
   function score(skill,query){ return rankScored([skill],compile(query))[0].value; }
-  function rank(skills,query){
+  // Allow one missing, extra, replaced or swapped letter in a name component.
+  // A linear scan avoids building edit-distance matrices while the user types.
+  function oneEdit(a,b){
+    if (Math.abs(a.length-b.length)>1) return false;
+    if (a.length>b.length) return oneEdit(b,a);
+    let i=0;
+    while (i<a.length && a[i]===b[i]) i++;
+    if (a.length!==b.length) return a.slice(i)===b.slice(i+1);
+    return a.slice(i+1)===b.slice(i+1) ||
+      (a[i]===b[i+1] && a[i+1]===b[i] && a.slice(i+2)===b.slice(i+2));
+  }
+  function likelyName(skills,plan){
+    // Only retry a miss on a Latin name. Never correct a URL, prose, short
+    // abbreviation, version number or a match with competing suggestions.
+    if (plan.direct || !/^[a-z][a-z _-]{4,63}$/.test(plan.q)) return '';
+    const words=plan.exactText.split(' ');
+    const size=plan.exactText.length-words.length+1;
+    if (words.length>4 || size<5) return '';
+    const maxEdits=size>=12 ? 2 : 1;
+    let winner='', best=Infinity;
+    for(const skill of skills){
+      const {name}=documentFor(skill);
+      if (!/^[a-z ]+$/.test(name)) continue;
+      const parts=name.split(' ');
+      if (parts.length<words.length) continue;
+      let edits=0;
+      for (let i=0;i<words.length;i++){
+        if (words[i]===parts[i]) continue;
+        if (++edits>maxEdits || words[i].length<3 || !oneEdit(words[i],parts[i])) {
+          edits=Infinity; break;
+        }
+      }
+      if (!Number.isFinite(edits) || !edits) continue;
+      const cost=2*edits+Number(parts.length>words.length);
+      const hit=parts.slice(0,words.length).join(parts.length===words.length?'-':' ');
+      if (cost<best) { best=cost; winner=hit; }
+      else if (cost===best && winner!==hit) winner='';
+    }
+    return winner;
+  }
+  function rank(skills,query,retry=true){
     const plan = compile(query);
+    if (needsClarification(query)) return [];
     const matches = rankScored(skills,plan).filter(row=>row.value>0)
       .sort((a,b)=>b.value-a.value || Number(b.skill.trustTier==='verified')-Number(a.skill.trustTier==='verified') || (b.skill.trustRank||0)-(a.skill.trustRank||0));
+    if (retry && !matches.length) {
+      const suggestion=likelyName(skills,plan);
+      if (suggestion) return rank(skills,suggestion,false);
+    }
     // A named Skill or repository should not accumulate unrelated prose hits.
     const exact = !plan.direct && matches[0]?.value >= 270 && /^[\w.+-]+$/.test(plan.q);
     const cutoff = exact ? 220 : plan.task && matches[0]?.value >= 135 ? 120 : 0;
@@ -538,7 +599,9 @@
     return labels.map(label=>({id:'topic:'+label,label,count:skills.filter(skill=>matchesTopic(skill,label)).length})).filter(item=>item.count);
   }
   function needsClarification(query){
-    return /^(?:我(?:想|要|需要)?|想|请|给我|能不能|有没有|帮帮我|帮我|帮忙|帮个忙|找个|找点|找|一个|个|工具|技能|skill|做[个点些]|弄[点些]?|搞[点些]?|处理|事情|事|这个|东西|一下|得|更好|好用|用点)+$/.test(phrase(query).replace(/\s+/g,''));
+    const text=phrase(query).replace(/\s+/g,'');
+    // Consume filler once, without backtracking through nested alternatives.
+    return Boolean(text) && !text.replace(/我想要|我需要|我想|我要|想想|想|请问|请|给我|能不能|能|有没有|帮帮我|帮我|帮忙|帮个忙|找个|找点|找|一个|几个|个|工具|技能|skill|做[个点些]|做(?:啥|什么)好|弄[点些]?|搞[点些]?|处理|事情|事|这个|东西|一下|得|更好|好用的?|用点|好看的|你|我|吗|呢|吧|快|推荐|什么|看着|解决/g,'');
   }
   function taskId(query) {
     const plan=compile(query);

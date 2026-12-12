@@ -20,11 +20,12 @@ function runtime() {
     persistedState:null,storageWarning:'',protectSavedState:false,toast(){},
     localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)}
   });
-  vm.runInContext(read('skill-card-copy.js'),ctx);
+  for (const file of ['skill-card-copy.js','skill-labels.js','search.js']) vm.runInContext(read(file),ctx);
   vm.runInContext(app.match(/^const SKILL_USAGE_FIELDS = .*$/m)[0],ctx);
   for (const name of ['safeWebUrl','githubEntry','readGithubEntry','parseIngestGitHub','fixedSkillSource','sameSkillRevision',
     'findIngestMatches','skillUsage','normalizeSkillPrompt','skillPromptText','sourceForPrompt','suggestPlan','predictSkillMeta',
     'shareableCollection','defaultUserState','validateBackup','radarActiveItems','referencedRadarIds','withRadar',
+    'usableSample','checkedDelta','risingRadarRows','uniqueRadarRepos','rankableRadarSkill',
     'personalSnapshot','saveUserState','changeBookmarks','commitPersonal']) {
     const start = app.indexOf('function '+name+'(');
     assert.ok(start>=0,name);
@@ -55,10 +56,46 @@ test('goals keep an existing script, and single tasks do not open an unrelated w
   assert.ok(suggestPlan('三分钟悬疑漫剧，有剧本，没有角色图').hasScript);
   assert.ok(!suggestPlan('短剧，还没有剧本').hasScript);
   assert.equal(suggestPlan('给视频自动加字幕'),null);
+  assert.equal(suggestPlan('看这段成片，倒推每个镜头的提示词'),null);
+  assert.equal(suggestPlan('帮这部短剧的成片叠上字幕'),null);
   assert.equal(suggestPlan('做一个网页小游戏'),null);
   for (const [brief,id] of [['制作路演 PPT','wf_office'],['设计网站','wf_web'],['做个UE5原型','wf_game']])
     assert.equal(suggestPlan(brief).id,id);
 });
+test('rising list requires current stars, valid time windows and meaningful gains before ranking by speed',()=>{
+  const ctx=runtime();
+  ctx.ui={radarNiche:false};
+  ctx.checkedDailyHistory=()=>null;
+  const now=new Date().toISOString();
+  const sample=(name,growth,hours,at=now)=>({
+    id:name, name, sourceUrl:'https://github.com/team/'+name+'/blob/main/SKILL.md',
+    _radarVisible:true,_radarSampledAt:now,_starSampledAt:at, stars:10000+growth,
+    delta24h:{baseStars:10000,growth,hours,aboveThreshold:true}
+  });
+  ctx.userState.liveCrawled=[sample('slow',120,28),sample('fast',110,20),sample('tiny',6,23),
+    sample('wrong',500,3),sample('old',901,24,new Date(Date.now()-3600000).toISOString())];
+  assert.deepEqual(Array.from(ctx.risingRadarRows(),r=>r.card.name),['fast','slow']);
+});
+
+test('workflow picker shares intent ranking without leaking other groups, attached skills or hidden categories',()=>{
+  const ctx=runtime();
+  vm.runInContext(read('workflows.js').replace('globalThis.ScoutWorkshop =','globalThis.pick = pickerSkills; globalThis.ScoutWorkshop ='),ctx);
+  const rows=skills.filter(s=>['video-prompt-reverse','ppt-master','humanizer-zh'].includes(s.name));
+  const personal=rows.find(s=>s.name==='ppt-master');
+  const target=rows.find(s=>s.name==='video-prompt-reverse');
+  const profiles=new Map(rows.map(row=>[row.id,{title:row.titleZh,inputTags:[],output:row===personal?'示例工作格式':''}]));
+  const picker={skills:rows,scope:'all',personalIds:new Set([personal.id]),profiles};
+  const search=(query,skip=[],category='')=>ctx.pick(picker,query,new Set(skip),category,[]).map(i=>i.target);
+  assert.equal(search('')[0],personal.id);
+  assert.equal(search('拿参考视频反推镜头提示词')[0],target.id);
+  assert.equal(search('示例工作格式')[0],personal.id);
+  assert.ok(!search('video-prompt-reverse',[target.id]).includes(target.id));
+  assert.ok(!search('video-prompt-reverse',[],personal.categoryV2).includes(target.id));
+  picker.scope='personal';
+  assert.equal(search('video-prompt-reverse').length,0);
+  assert.equal(search('pptmaster')[0],personal.id);
+});
+
 test('path revisions, ui in build and 3d in hashes cannot pick a category',()=>{
   const {predictSkillMeta:predict}=runtime();
   const url='https://github.com/demo/community/blob/fe3d89ace/SKILL.md';

@@ -149,6 +149,13 @@
   };
   // The same rules run in the publisher and in direct browser searches.
   const EXTRA_CASES = [
+    [/\b1688 (?:api|product|wholesale)\b|1688\.com.{0,100}order.quantity/i,'查1688的起订量和单价','商品链接、采购数量','阶梯报价与库存表','对比这两款水杯各买 100 件和 500 件的单价、起订量与库存，列成表格，不下单。'],
+    [/\b3d asset production\b|production.ready standalone assets for dcc/i,'整理可交付的三维模型','源模型、目标平台','修整后的模型和检查表','把这把椅子的扫描模型整理成网页展示用的模型，核对尺寸、朝向、贴图和破面，列出未解决的问题。'],
+    [/\bvoice (?:ai )?(?:agents?|assistants?)\b.{0,45}\belevenlabs\b|\belevenlabs (?:ai |voice )*agents?\b/i,'设计语音客服助手','服务规则、常见问题','对话流程和测试用例','按这份门店规则设计 ElevenLabs 语音助手，模拟询问营业时间、改期和转人工三段对话，先不接入真实电话。'],
+    [/\bchisle (?:mode|dev)\b|terse zero.fluff prose.{0,30}yagni/i,'精简代码和改动说明','需求、现有代码','最小改动和简短说明','用最少的代码修复这个表单的重复提交问题，不添加无关功能，用三行说明改动和验证方法。'],
+    [/\beval creator ci\b|ci.only eval regression runner/i,'自动复测助手回答','测试用例、验收标准','通过和失败的用例清单','为客服助手整理退换货测试用例，设置每次改动时复测，标出原本通过但现在失败的问题。'],
+    [/\b(?:ue|ue5|unreal engine) async threading\b|offloading work off the game thread.{0,150}ue c\+\+/i,'减少虚幻引擎主线程卡顿','游戏代码、耗时记录','后台计算和结果回传方案','检查这段 UE5 地图加载代码，把耗时计算放到后台，再把结果交回游戏主线程，标出需要验证的地方。'],
+    [/正式发布.{0,25}beta\/main.{0,40}github release/i,'核对正式版发布步骤','版本号、候选分支','发布清单和版本说明','核对这个版本的测试分支和主分支差异，列出合并、打标签和发布前的确认项，先不改动仓库。'],
     [/^deerflow maintainer orchestrator$|\bcomment only github issue or pr\b/i,'起草项目反馈评论','问题单或代码改动记录','可供审核的评论草稿','根据这条 DeerFlow 导入失败的问题单，整理复现条件和缺失信息，起草给提交者的回复，先不发布。'],
     [/\blittlebox illustrations?\b|小盒.{0,10}手绘配图/i,'绘制小盒手绘插图','文章正文、配图重点','手绘插图与插入位置','给这篇讲解产品迭代的文章配两幅小盒风格的手绘图，分别展示收集反馈和调整方案，注明插入段落。'],
     [/\b(?:approval boundaries|approval gates?|permission gates?|approval class|human in the loop)\b|操作确认|审批边界/i,'列出需先确认的操作','计划操作、权限范围','逐项确认清单','帮我评估整理网盘时的重命名、共享和删除操作，逐项说明风险和哪些必须先问我。'],

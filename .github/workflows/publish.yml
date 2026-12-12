@@ -87,6 +87,15 @@ jobs:
           console.log('### GitHub 采集验收');
           console.log('- 触发方式 ' + process.env.GITHUB_EVENT_NAME);
           console.log('- 最近数据 ' + d.sampledAt);
+          const c = d.coverage;
+          if (Number.isInteger(c?.heatTargets)) {
+            console.log('- 本轮重点仓库复测 ' + c.heatResampled + '/' + c.heatTargets +
+              '，可比较近一天涨幅 ' + c.baselines24h + ' 个仓库');
+            console.log('- 搜索完整返回 ' + c.discoveryLanes + '/' + c.totalLanes +
+              ' 路，榜单内近 7 天首次发现 ' + c.visibleFirstDiscoveries7d + ' 项');
+            if (c.heatResampled < c.heatTargets) console.error('::warning::部分重点仓库未取得新星数，不沿用旧涨幅。');
+            if (c.incompleteLanes?.length) console.error('::warning::GitHub 未完整返回部分搜索结果，下轮会重查这些页。');
+          }
           if (typeof h.githubPassed === 'boolean') {
             console.log('- 连续 48 小时公开发布 ' + (h.publicationPassed ? '已核对' : '待核对'));
             console.log('- 连续 48 小时由 GitHub 定时覆盖 ' + (h.githubPassed ? '已核对' : '待核对'));
@@ -99,8 +108,8 @@ jobs:
             console.log('- GitHub 主采样 ' + h.scheduledSlots + '，GitHub 补采 ' + h.recoveredSlots + '，独立补采 ' + h.externalSlots);
             console.log('- 采集部分成功 ' + h.partialSlots + '，有失败队列恢复记录的时段 ' + h.retryRecoverySlots);
             console.log('- 待续查仓库 ' + d.coverage.pendingVerification + '，待重试 ' + d.coverage.retryPending);
-          console.log('- 额外核对文件 ' + (d.coverage.extraVerified || 0) + '，补查请求 ' + (d.coverage.rawRequests || 0) +
-            (d.coverage.rawPaused ? '，补查已暂停，保留进度' : ''));
+            console.log('- 额外核对文件 ' + (d.coverage.extraVerified || 0) + '，补查请求 ' + (d.coverage.rawRequests || 0) +
+              (d.coverage.rawPaused ? '，补查已暂停，保留进度' : ''));
           }
           JS
           node scripts/enrich-card-copy.mjs --radar
